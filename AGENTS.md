@@ -21,14 +21,15 @@ Gryps: **„towar”** = ten projekt (dev-agents), **„Kwadrat”** = miejsce, 
 | `knowledge_base/knowledge/` | baza wiedzy (Markdown) wybierana przez agentów; spis w `index.md` - zwykły tekst: nazwa pliku, „Kiedy użyć:”, „Tagi:”, wpisy oddzielone pustą linią |
 | `knowledge_base/templates/` | szablony dokumentu wynikowego, wczytywane zawsze przez kod |
 | `scripts/` | narzędzia diagnostyczne (np. `probe_llm.py`) |
-| `dev_log/` | `plan.md` (wymagania i ustalenia), `plan_kroki.md` (kroki planu), `raport_wykonania.md` (notatki inżyniera), `zasady_pracy.md` (kopia tego pliku do wglądu - obowiązuje `AGENTS.md`) |
-| `<projekt analizowany>/dev_agents_doc/` | wyniki ostatniego uruchomienia - zawsze w katalogu głównym **analizowanego projektu** (nie w repo narzędzia i nie w configu), czyszczony przy każdym starcie; szczegóły w regule 12 |
+| `dev_log/` | `plan.md` (wymagania, układ przewodnika, ustalenia), `plan_kroki.md` (kroki od 60; zrealizowane w `plan_kroki_fazy_*.md`), `raport_wykonania.md` (notatki inżyniera, archiwa `raport_wykonania_fazy_*.md`), `jak_zmieniac_przewodnik.md` (przepisy zmian przewodnika), makiety `guide_mockup*.html`, `zasady_pracy.md` (kopia tego pliku do wglądu - obowiązuje `AGENTS.md`) |
+| `<projekt analizowany>/dev_agents_doc/` | wyniki ostatniego uruchomienia - zawsze w katalogu głównym **analizowanego projektu** (nie w repo narzędzia i nie w configu), czyszczony na starcie pełnego przebiegu i `--render-only` (tryby `--rerender` i `--reuse-notes` korzystają z poprzednich wyników); szczegóły w regule 12 |
 
 ## Sposób pracy
 
 1. **Jeden krok = jedna rzecz = jeden test ręczny = jeden commit.** Nie przechodź dalej, dopóki test bieżącego kroku nie działa.
 2. **Przed każdym krokiem: co, po co i zgoda użytkownika.** Każdy krok planu ma krótki opis funkcjonalności, którą realizuje, i celu. Zanim zaczniesz krok, napisz, co w nim zrobimy, jaką funkcjonalność realizuje, po co i które pliki się zmienią - i poczekaj na zatwierdzenie. Bez zgody nie pisz kodu.
    Gdy coś da się zrobić na kilka sposobów, przedstaw warianty z zaletami i wadami każdego - zawsze z punktu widzenia utrzymywalności i czytelności kodu - i wskaż, który polecasz i dlaczego. Decyzję podejmuje użytkownik.
+   **Tryb mieszany (od kroku 60):** zgoda przed krokiem obowiązuje w krokach oznaczonych w planie `[zgoda]`. W pozostałych krokach wybierasz wariant rekomendowany, wykonujesz krok i opisujesz po fakcie, co zrobiłeś i jakie warianty przyjąłeś (decyzje w tabeli raportu); użytkownik testuje, robi commit i push i może cofnąć każdą decyzję. Zmiana planu, nowa biblioteka albo odstępstwo od zasad zawsze wymagają zgody.
 3. Po zakończeniu kroku podaj dokładne polecenia PowerShell do ręcznego testu i oczekiwany wynik. Potem zatrzymaj się i poczekaj na potwierdzenie.
 4. Nie dodawaj plików, abstrakcji ani zależności spoza bieżącego kroku. Jeśli coś wydaje się potrzebne - zaproponuj i zapytaj.
 5. Jeśli plan wymaga zmiany, zaproponuj ją z uzasadnieniem i poczekaj na decyzję. Nie zmieniaj kierunku po cichu.
@@ -119,6 +120,17 @@ llm:
     - Nie importujemy pojedynczych nazw z modułów projektu (`from dev_agents.data_operations import get_data`).
     - Adnotacje typów też przez alias: `def f(project_map: _schemas.ProjectMap)`.
     - **Tylko moduły własnego projektu.** Biblioteka standardowa i biblioteki zewnętrzne importujemy normalnie (`import os`, `import yaml`, `from langchain_openai import ChatOpenAI`).
+
+### Szablon przewodnika steruje treścią
+
+15. **Kod nie zna sekcji ani zakładek przewodnika.** W logice (poza blokami testowymi) nie ma identyfikatorów sekcji i zakładek ani ukrytych reguł zależnych od ich położenia lub kombinacji pól (np. „pierwsza sekcja tekstowa jest nagłówkiem”, „tabela ze źródłem code to ryzykowne miejsca”). Wszystko, czym sekcje się różnią, deklaruje `guide_template.yaml`:
+    - `type` - jak sekcję wyświetlić (widok w `render.py`, makro w `guide.html.j2`),
+    - `source` - kto pisze treść (`llm` - pisarz, `flow` - autorzy diagramów, `scanner`/`code` - kod),
+    - `inputs` - jakie dane dostaje pisarz: nazwy z katalogu `dev_agents/writer_inputs.py` (od kroku 75),
+    - `provider` - skąd fakty z kodu: nazwa z katalogu `dev_agents/guide_providers.py` (od kroku 76),
+    - `group`, `heading` i pozostałe pola - układ.
+
+    Nowy rodzaj danych to jedna funkcja w katalogu i nowa nazwa, a nie warunek w pisarzu albo rendererze. Katalogi to zwykłe słowniki nazwa → funkcja w jednym module - bez dekoratorów rejestrujących i automatycznego wykrywania. Szablon jest sprawdzany przy starcie: nieznana nazwa daje błąd z listą dozwolonych. Przepisy typowych zmian: `dev_log/jak_zmieniac_przewodnik.md` (od kroku 81).
 
 ## Styl kodu
 

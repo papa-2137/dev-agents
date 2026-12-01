@@ -1,382 +1,317 @@
-# Dev-Agents: kroki planu
+# Dev-Agents: kroki planu (od kroku 60)
 
-Część planu z krokami. Wymagania (W1-W8), ustalenia, docelowa struktura, zasady wykonania, szkic `config.yaml` i otwarte sprawy: **`dev_log/plan.md`** - przeczytaj przed pierwszym krokiem. Postęp i notatki: `dev_log/raport_wykonania.md`.
+Wymagania (W1-W13), nowy układ przewodnika, ustalenia, struktura, zasady wykonania, szkic `config.yaml`, otwarte sprawy i **skąd te zmiany** (uwagi zespołu z 2026-12-01): **`dev_log/plan.md`** - przeczytaj przed krokiem 60. Postęp i notatki: `dev_log/raport_wykonania.md`. Kroki zrealizowane: `plan_kroki_fazy_A-D.md` (1-39) i `plan_kroki_fazy_E-F.md` (40-59).
 
-Każdy krok: **Funkcja** (co i po co), **Robimy**, **Sprawdzamy**. Roboty testowe: **01** = `tests\01_rpa_challange_roboforge`, **02** = `tests\02_robot_bez_frameworku` (powstaje w kroku 9).
+Każdy krok: **Funkcja** (co i po co), **Robimy**, **Sprawdzamy**. Krok oznaczony **`[zgoda]`**: najpierw propozycja (warianty, pliki), potem czekasz na decyzję użytkownika. Pozostałe kroki: wariant rekomendowany, opis po fakcie w raporcie (tryb mieszany, `AGENTS.md`, sposób pracy pkt 2).
+
+Roboty testowe (poza repo, w `C:\Users\jankiwoj_box\Documents\projects\claude\tests\`): **01** = `01_rpa_challange_roboforge` (Roboforge, tylko do odczytu - bez przebiegów zapisujących w jego katalogu), **02** = `02_robot_bez_frameworku`, **03** = `03_robot_hardcore` (powstaje w krokach 63-65).
+
+Zasada dla wszystkich faz: **po każdym kroku program działa** - zmiany schematów i danych przechodzą tak, żeby pełny przebieg i `--render-only` działały po każdym kroku (stare i nowe pole mogą żyć obok siebie do kroku, który robi przejście).
 
 ---
 
-Kamienie milowe: **M1** szkielet uruchamia się (krok 5) · **M2** model gotowy (krok 8) · **M3** mapa projektu, konfiguracja i pliki uruchamiające jako tekst oraz graf zależności bez modelu (krok 29) · **M4** wygląd przewodnika zatwierdzony na danych bez modelu (krok 39) · **M5** pierwszy pełny przewodnik z modelu (krok 59) · **M6** działa na mieście (krok 68).
-
-### Faza A - Fundament
-
-**Krok 1. `.gitignore`, README i dziennik prac**
-- **Funkcja:** repozytorium gotowe do pierwszego commita, z miejscem na notatki inżyniera. Bez `.gitignore` do repo trafiłby venv albo klucze.
-- **Robimy:** `.gitignore` (szablon Pythona z GitHuba + `venv/`, `*.pfx`, `*.p12`, `*.pem`, `*.key`, `*.crt`, `.env*`, `Thumbs.db`, `desktop.ini`, `~$*`); krótki `README.md` (jedno zdanie o projekcie, rozbudowa w kroku 63); sprawdzenie, że pliki w `dev_log/` i `AGENTS.md` są na miejscu.
-- **Sprawdzamy:** `git status` pokazuje tylko zamierzone pliki, `venv/` jest ignorowany.
-
-**Krok 2. venv**
-- **Funkcja:** izolowane środowisko Pythona 3.14 dla projektu (venv już istnieje - krok to weryfikacja).
-- **Robimy:** `.\venv\Scripts\Activate.ps1`, `python -m pip install --upgrade pip`. Gdyby venv był uszkodzony: usunąć i `py -V:3.14 -m venv venv`.
-- **Sprawdzamy:** `python --version` → 3.14.x; `python -c "import sys; print(sys.executable)"` → `...\dev-agents\venv\Scripts\python.exe`.
-
-**Krok 3. Pierwsze biblioteki**
-- **Funkcja:** biblioteki do wczytywania konfiguracji (YAML) i opisywania danych typami (Pydantic).
-- **Robimy:** `pip install pyyaml pydantic`, dopisanie do `requirements.txt` (bez wersji, bez `pip freeze`).
-- **Sprawdzamy:** `python -c "import yaml, pydantic; print(pydantic.VERSION)"`.
-
-**Krok 4. Przenieś z doc-agents: `config.yaml` + `config.py`**
-- **Funkcja:** jedno miejsce ustawień narzędzia, wczytywane do obiektów z podpowiedziami w edytorze; przełączanie Kwadrat/miasto bez zmian w kodzie.
-- **Robimy:** pakiet `dev_agents/` (`__init__.py`); `config.yaml` z sekcjami `llm` (profile `small`/`medium` z liniami miejskimi pod spodem, `json_schema`, przypisanie agentów: `planner`, `analyst`, `flow_writer`, `writer`, `reviewer`) i `paths`; `config.py` przeniesiony i dostosowany (`load_config`, sprawdzenie profili agentów, ścieżki względne od położenia configu). Linie miejskie według diagnostyki doc-agents na mieście: model w formacie `dostawca/wdrożenie/model` (np. `azure/genai4all/gpt-5-no-filter`, bez `/` na początku), w `BAZOOKA_URL` pełny adres bramki z `http(s)://`, przy modelach GPT-5 zakomentowany `reasoning_effort` w `params`. Pozostałe sekcje dochodzą w krokach, które ich potrzebują.
-- **Sprawdzamy:** `python -m dev_agents.config` wypisuje config jako JSON; zła nazwa profilu u agenta → czytelny błąd z listą profili.
-
-**Krok 5. Przenieś z doc-agents: `main.py` czyta config**
-- **Funkcja:** punkt wejścia programu uruchamiany z PowerShella.
-- **Robimy:** `main.py` z `argparse` (`--config`, domyślnie `config.yaml` obok `main.py`; `--project` na razie opcjonalny), wczytanie configu, podsumowanie.
-- **Sprawdzamy:** `python main.py` - także uruchomiony spoza katalogu repo. ✅ **M1**
-
-### Faza B - Dostęp do modelu
-
-**Krok 6. Biblioteki LLM**
-- **Funkcja:** klient modeli w protokole OpenAI, używany na Kwadracie i na mieście.
-- **Robimy:** `pip install langchain-core langchain-openai`, dopisanie do `requirements.txt`.
-- **Sprawdzamy:** `python -c "import langchain_openai"`.
-
-**Krok 7. Przenieś z doc-agents: fabryka modeli `llm.py`**
-- **Funkcja:** jedyne miejsce, które tworzy modele z profili configu, oraz wspólne wywołanie structured output dla wszystkich agentów - czytelny błąd zamiast cichego `None`, ponowienie odpowiedzi niezgodnej ze schematem.
-- **Robimy:** odczyt zmiennych przez `os.environ` (brak → błąd z nazwą zmiennej), `ChatOpenAI` tylko z podanymi `params`, model dla agenta, metoda structured output z profilu, `invoke_structured` (ponawianie, bez ponawiania przy ucięciu na limicie, podpowiedź o `max_tokens`). Przy `json_schema` odpowiedź sprawdza już biblioteka openai i sama rzuca `pydantic.ValidationError` (odpowiedź niezgodna ze schematem, np. pusty obiekt `{}` z bramki) albo `openai.LengthFinishReasonError` (ucięcie) - oba wyjątki łapane: pierwszy ponawiany jak każda niezgodna odpowiedź, drugi jako czytelny błąd z końcówką uciętej odpowiedzi (widać zapętlenie modelu).
-- **Sprawdzamy:** `python -m dev_agents.llm` - krótka odpowiedź z `usage_metadata` i wywołanie `invoke_structured` z małym schematem; nieistniejąca zmienna w `api_key_env` → czytelny błąd; udawany model rzucający `ValidationError` → ponowienie, a po wyczerpaniu prób czytelny błąd; udawany model rzucający `LengthFinishReasonError` → jedno wywołanie i błąd z końcówką odpowiedzi.
-
-**Krok 8. Przenieś z doc-agents: `scripts/probe_llm.py`**
-- **Funkcja:** diagnostyka endpointu - które metody structured output działają na danym profilu. Kluczowe na mieście.
-- **Robimy:** przeniesienie i dostosowanie (testy: proste wywołanie, system + user, trzy metody structured output, `bind_tools`, tokeny; diagnoza z rekomendacją metody). Rozszerzenie względem doc-agents: każda metoda structured output testowana także na **schemacie zagnieżdżonym** (lista obiektów, jak w planie i notatce) - płaski schemat dawał fałszywe „OK” (na mieście Claude za bramką zwracał przy zagnieżdżeniu `{}` przy `json_schema` albo listę jako tekst przy `function_calling`); rekomendacja w kolejności `json_schema`, `function_calling`, `json_mode`.
-- **Sprawdzamy:** `python -m scripts.probe_llm --help`; jedno uruchomienie na `small` daje wyniki zgodne z doc-agents (potwierdzenie poprawnego przeniesienia). ✅ **M2**
-
-### Faza C - Mapa projektu bez modelu
-
-**Krok 9. Drugi robot testowy: bez frameworku, „spaghetti”**
-- **Funkcja:** materiał do sprawdzania narzędzia na robocie bez porządku - bez niego ścieżki „brak frameworku”, „start z `.bat`”, „ustawienia w kodzie” i „funkcja na setki linii” nie zostałyby przetestowane przed miastem.
-- **Robimy:** `C:\Users\jankiwoj_box\Documents\projects\claude\tests\02_robot_bez_frameworku` (poza repo narzędzia, jak robot 01): `run.bat` wołający `python przetwarzanie.py`, potem `python raport.py` - domyślnym Pythonem z PATH (robot nie ma własnego venv); w `przetwarzanie.py` stałe na górze (`URL`, `INPUT_DIR`, `OUTPUT_DIR`, `ENV_PASSWORD = "ROBOT02_PASS"`) i **jedna funkcja `run()` na ok. 400 linii** z warunkami zagnieżdżonymi na 4-5 poziomów, pętlą po plikach i kilkoma `try/except`; bez pliku konfiguracyjnego, bez docstringów, `requirements.txt` z dwiema paczkami. Robot ma faktycznie działać na lokalnych plikach (bez sieci), żeby jego opis dało się sprawdzić.
-- **Sprawdzamy:** `run.bat` przetwarza przykładowe pliki wejściowe i tworzy raport; `python -c "import ast, sys; ..."` (polecenie w raporcie) pokazuje długość `run()` powyżej 300 linii.
-
-**Krok 10. Odczyt obcych plików: `files.py`**
-- **Funkcja:** jedna wspólna funkcja do czytania plików analizowanego projektu, odporna na kodowania - problem UTF-16 nie wraca w każdym module z osobna.
-- **Robimy:** `read_text_safe(path)`: rozpoznanie BOM (UTF-8, UTF-16 LE/BE); bez BOM najpierw ścisły UTF-8, potem cp1250 (starsze pliki z polskiego Windows, zwłaszcza `.bat` i `.ini`), na końcu UTF-8 z `errors="replace"` - zły bajt nigdy nie przerywa odczytu; końce linii ujednolicone do `\n`.
-- **Sprawdzamy:** odczyt `requirements.txt` robota testowego (UTF-16) daje czytelny tekst; zwykły plik `.py` bez zmian; pliki tymczasowe w cp1250, UTF-16 BE i UTF-8 z BOM i bez - czytelne polskie znaki.
-
-**Krok 11. Przenieś z doc-agents: `schemas.py` - mapa projektu**
-- **Funkcja:** wspólny opis danych o projekcie, przekazywany między skanerem, agentami i rendererem.
-- **Robimy:** `FileEntry` (ścieżka, rola, rozmiar, `framework_name`), `CodeUnit`, `ProjectMap` (nazwa, katalog, technologia, punkty wejścia, pliki, jednostki kodu, frameworki wykryte po importach). Pola plików zależności i plików konfiguracyjnych dochodzą razem ze swoimi klasami w krokach 23-24.
-- **Sprawdzamy:** test składa mapę ręcznie, wypisuje JSON i sprawdza zgodność po odczycie z JSON.
-
-**Krok 12. Przenieś z doc-agents: `technologies/base.py`**
-- **Funkcja:** kontrakt technologii - rdzeń nie zna żadnego języka, pyta technologię tylko o proste, pewne fakty; rozumienie kodu należy do agentów.
-- **Robimy:** klasa `Technology` z docstringiem-kontraktem. Metody **wymagane** (w klasie bazowej `NotImplementedError`): `name`, `detect`, `is_source`, `find_entrypoints`. Metody **opcjonalne** (w klasie bazowej odpowiedź „brak danych”): `units` (jednostki pliku z zakresami linii, krok 13) i `references` (pliki projektu i pakiety, krok 14); później `knowledge_file` (krok 42). **Zasada: każda metoda mieści się w ok. 40 liniach prostego kodu, bez drzewa warunków** - jeśli się nie da, ta wiedza należy do agenta. Pusty `technologies/__init__.py`. Klasa demonstracyjna w bloku testowym implementuje tylko metody wymagane.
-- **Sprawdzamy:** test wypisuje wyniki klasy demonstracyjnej (metody opcjonalne - „brak danych”) i `NotImplementedError` klasy bazowej.
-
-**Krok 13. `technologies/python.py` - parsowanie i jednostki kodu**
-- **Funkcja:** pewne numery linii funkcji i metod - analityk, przewodnik i podział długich plików nie zgadują, gdzie jest kod.
-- **Robimy:** `_parse_python(root, path)` - odczyt przez `files.read_text_safe`, parsowanie przez `ast` z wyciszonym `SyntaxWarning` (Python 3.12+ ostrzega przy każdym napisie typu `"C:\folder"` bez `r` - na mieście zasypywało to ekran), błąd składni → „brak danych”; `units()` - funkcje i metody (`Klasa.metoda`) z zakresami linii; schemat `SourceUnit` (`name`, `start_line`, `end_line`) w `schemas.py`.
-- **Sprawdzamy:** jednostki `main.py` robota 01 i `przetwarzanie.py` robota 02 (`run` - linie 41-411); plik ze ścieżką Windows w zwykłym napisie bez ostrzeżeń; plik z błędem składni → brak danych.
-
-**Krok 14. `technologies/python.py` - odwołania do plików i pakietów**
-- **Funkcja:** powiązania między plikami projektu (źródło grafu zależności i kolejności czytania) i pakiety spoza projektu (źródło wykrywania frameworków).
-- **Robimy:** `references()` - importy z całego pliku (także w funkcjach i `try`), importy względne zamienione na pełne nazwy; `files` jako **ścieżki względne plików projektu** (`src.report` → `src/report.py`), `packages` jako nazwy główne pakietów spoza projektu bez biblioteki standardowej (`sys.stdlib_module_names`); schemat `References` w `schemas.py`. Podział pakietów na „do zainstalowania” i inne oraz ich opis robią agenci.
-- **Sprawdzamy:** `main.py` robota 01 → 6 plików `src/*.py`, pakiet `roboforge`; robot 02 → pakiet `requests`; pakiet tymczasowy - import względny i import w funkcji.
-
-**Krok 15. (wycofany 2026-11-26) Szkielet sterowania i miary złożoności**
-- **Funkcja:** przejęta przez agentów - analityk czyta pełny kod z numerami linii; do „Ryzykownych miejsc” i podziału długich plików wystarcza długość jednostek z `units()` (krok 13). Kod z tego kroku usunięty przy uproszczeniu analizy deterministycznej (tabela decyzji w raporcie).
-
-**Krok 16. Przenieś z doc-agents: `technologies/python.py` - wykrywanie i punkty wejścia**
-- **Funkcja:** rozpoznanie projektu Pythona i miejsc, od których zaczyna się wykonanie.
-- **Robimy:** `detect()`, `is_source()` (`.py`, `.pyw`), `find_entrypoints()` (blok `if __name__ == "__main__":` i `main.py`/`__main__.py`, najpierw najbardziej prawdopodobny start). Prawdziwe uruchomienia z plików `.bat`/`.ps1` rozpoznaje agent z ich treści (kroki 24, 47-50).
-- **Sprawdzamy:** dla robota 01 `detect` → `True`, punkt wejścia `main.py`; dla robota 02 - oba skrypty z `__main__`.
-
-**Krok 17. Przenieś z doc-agents: `technologies/uipath.py` + rejestr (`technologies/registry.py`); puste klasy Robot Framework i NICE**
-- **Funkcja:** przygotowane, dobrze opisane miejsca na kolejne technologie (implementacja osobno) i wybór technologii dla projektu.
-- **Robimy:** puste klasy (`detect` → `False`, metody wymagane → `NotImplementedError` z nazwą technologii, opcjonalne → „brak danych”) z opisem w docstringu modułu, jak prosto zrealizować każdą metodę kontraktu: `uipath.py` (`project.json`: `main`, `entryPoints`, `dependencies`; `.xaml`; *Invoke Workflow File* jako `files`), `robotframework.py` (`.robot`/`.resource`, sekcje Tasks/Keywords, `Resource`/`Library`; pliki `.py` przez **delegację do `PythonTechnology`**), `nice.py` (NICE APA - otwarte pytania o formaty plików w docstringu). `technologies/registry.py` z rejestrem, `detect_technology()` i `get_technology()` (osobny moduł, nie `__init__.py` - importy technologii na górze pliku bez podwójnego ładowania modułu uruchamianego przez `-m`): technologie bardziej szczegółowe przed Pythonem, wygrywa pierwsza pasująca.
-- **Sprawdzamy:** `detect_technology` dla listy plików robota → `python`; rejestr pokazuje cztery technologie, w tym trzy puste; metoda wymagana pustej klasy → `NotImplementedError`, opcjonalne → „brak danych”.
-
-**Krok 18. Przenieś z doc-agents: `scanner.py` - lista plików**
-- **Funkcja:** lista plików projektu bez śmieci (cache, venv, repozytorium gita) i bez wyników narzędzia.
-- **Robimy:** sekcja `scan.ignore` w configu; pomijanie katalogów z `pyvenv.cfg`; **zawsze pomijany `dev_agents_doc/`** (niezależnie od configu).
-- **Sprawdzamy:** lista plików robota bez `test-venv`, `__pycache__`; ręcznie utworzony `dev_agents_doc/` w kopii robota nie pojawia się na liście.
-
-**Krok 19. Przenieś z doc-agents: `scanner.py` - role plików i sekrety**
-- **Funkcja:** każdy plik dostaje rolę (kod, config, zależności, uruchamianie, dane, dokumentacja, binarny, sekret); sekrety nigdy nie są otwierane.
-- **Robimy:** `scan.secret_patterns`, `scan.role_patterns` w configu (w tym rola `dependency` - np. `requirements*.txt`, `pyproject.toml`); kod wg technologii (`is_source`); pliki binarne tylko po wzorcach (rola `binary`), plik bez dopasowania → `other` - skaner nie otwiera żadnego pliku; nieznana nazwa roli w configu → błąd przy starcie.
-- **Sprawdzamy:** tabela `ścieżka | rola | rozmiar`; `client.pfx` → `secret`, `config.yml` → `config`, `requirements.txt` → `dependency`; w robocie 02 `run.bat` → `launcher`.
-
-**Krok 20. (wycofany 2026-11-26) Maskowanie haseł w tekście**
-- **Funkcja:** wycofana decyzją użytkownika - hasło wpisane wprost w plik konfiguracyjny, uruchamiający albo w kod to błąd dewelopera, który ma być widoczny w przewodniku (agent wskazuje je jako ryzykowne miejsce), a nie ukryty. Pliki sekretów (`*.pfx`, `*.key`, `.env*`...) nadal trafiają do modelu wyłącznie jako metadane.
-
-**Krok 21. `scanner.py` - frameworki po ścieżkach i po pakietach**
-- **Funkcja:** odróżnienie kodu frameworku od kodu robota - także gdy framework jest zainstalowany jako pakiet (np. edytowalnie) i nie leży w projekcie. Rozszerzenie względem doc-agents.
-- **Robimy:** `scan.frameworks` w configu: dla każdego frameworku `technology`, `paths` (wzorce ścieżek, gdy skopiowany do projektu), `packages` (nazwy pakietów porównywane z `references().packages` - działa także dla paczek w venv i instalowanych edytowalnie) i `knowledge` (plik wiedzy o frameworku w `knowledge_base/knowledge/`, przekazywany agentom zawsze, gdy framework wykryto; `load_config` sprawdza, że plik istnieje); oznaczanie plików `framework_name`; `project_packages()` i `detect_frameworks()` - lista wykrytych frameworków. W tym kroku powstaje makieta `knowledge_base/knowledge/frameworks/roboforge.md` (pełna treść w kroku 42). **Nowy framework = nowy wpis w configu + plik wiedzy, bez zmian w kodzie.**
-- **Sprawdzamy:** robot testowy z `roboforge: {packages: [roboforge]}` → Roboforge wykryty, żaden plik robota nie jest oznaczony jako framework; dopisany w configu sztuczny framework z pakietem `requests` → wykryty w robocie 02 bez zmiany kodu.
-
-**Krok 22. Przenieś z doc-agents: `scanner.py` - `build_project_map()`**
-- **Funkcja:** kompletna mapa projektu w jednym obiekcie.
-- **Robimy:** złożenie `ProjectMap`: technologia (`registry.detect_technology`), punkty wejścia (bez plików frameworku), pliki, jednostki kodu do analizy (pliki źródłowe spoza frameworku), frameworki; dla każdego pliku źródłowego robota `units()` i `references()` w nowej klasie `SourceFile` (pole `ProjectMap.source_files`); pakiety do wykrywania frameworków tylko z kodu robota (`_project_packages`). Nierozpoznana technologia - mapa z samą listą plików, bez błędu.
-- **Sprawdzamy:** skrót map robotów 01 i 02 i katalogu tymczasowego (plik skopiowanego frameworku z importem `requests` nie wykrywa sztucznego frameworku z pakietem `requests`, robot 02 - wykrywa); pełny JSON mapy dowolnego katalogu.
-
-**Krok 23. `scanner.py` - pliki zależności, konfiguracyjne i uruchamiające przepisane dosłownie (W2, W8)**
-- **Funkcja:** pełna lista zależności robota do skopiowania z zakładki Przegląd oraz konfiguracja i sposób uruchamiania (np. `run.bat`) jako tekst dla agentów (metryczka, uruchomienie, dostępy) - przepisane przez kod, bez udziału modelu, więc bez ryzyka przekłamania.
-- **Robimy:** `schemas.TextFile` (`path`, `role`, `text`) i pole `ProjectMap.text_files`; w configu `scan.text_roles` (`dependency`, `config`, `launcher`) i `scan.max_text_file_kb` (100), `config.py` dopuszcza w `text_roles` tylko role z `role_patterns` (nigdy `secret` ani `source`); `scanner._read_text_files` czyta pliki robota (bez plików frameworku) przez `files.read_text_safe` (UTF-16!); większy plik - tylko wpis w `files`. Bez parserów, typów wpisów i maskowania - znaczenie kluczy opisują agenci, a hasło wpisane wprost wskazują jako ryzykowne miejsce. Renderer bierze zależności filtrem `role == "dependency"`.
-- **Sprawdzamy:** mapa robota 01 zawiera czytelną treść `requirements.txt` z linią `-e git+...roboforge` i `config.yml`; robot 02 - `requirements.txt` (`openpyxl`, `requests`) i `run.bat`; plik większy niż limit i `.env` poza `text_files`; rola `secret` w `text_roles` → błąd przy starcie.
-
-**Krok 24. (połączony z krokiem 23, 2026-11-26) Pliki konfiguracyjne i uruchamiające jako tekst**
-- **Funkcja:** zrealizowana w kroku 23 - ten sam mechanizm (`text_files`, `scan.text_roles`) obejmuje role `config` i `launcher`.
-
-**Krok 25. (wycofany 2026-11-26) Gdzie używane są klucze konfiguracji**
-- **Funkcja:** przejęta przez agentów - analityk wskazuje miejsca użycia kluczy w notatce (plik:linia z kodu z numerami linii, krok 49).
-
-**Krok 26. (wycofany 2026-11-26) Ustawienia zaszyte w kodzie**
-- **Funkcja:** przejęta przez agentów - analityk wypisuje w notatce ustawienia ze stałych w kodzie (adresy, ścieżki, nazwy zmiennych środowiskowych) z plikiem i linią (krok 49); hasło wpisane wprost w stałą wskazuje jako ryzykowne miejsce.
-
-**Krok 27. `output.py` - wyniki w `dev_agents_doc/` analizowanego projektu**
-- **Funkcja:** bezpieczny zapis wyników w cudzym repozytorium: dokumentacja leży obok kodu, a narzędzie nigdy nie skasuje cudzych plików.
-- **Robimy:** `create_run_store(project_root, clear)` i `RunStore` dla `<projekt>/dev_agents_doc/` ze znacznikiem `.dev_agents_output`; czyszczenie przy starcie tylko katalogu ze znacznikiem; niepusty katalog bez znacznika → błąd, nic nie kasujemy; pusty katalog bez znacznika - przejmowany; prawo zapisu sprawdzane na początku (zapis znacznika); `path` (nazwa wychodząca poza katalog wyników → błąd), `save_text`, `save_json`, `load_json`, podkatalogi (`notes/`, `tabs/`) tworzone same.
-- **Sprawdzamy:** na kopii robota 02 w katalogu tymczasowym (robot 01 nie jest kopiowany - plik sekretu): zapis i odczyt JSON; `clear=False` zostawia pliki; drugi start czyści katalog; niepusty katalog bez znacznika → błąd i nic nie usunięte; pusty - przejęty; zwykły plik w miejscu `dev_agents_doc` → czytelny błąd zapisu (atrybut „tylko do odczytu” katalogu na Windows nie blokuje zapisu); nazwa z `..` → błąd.
-
-**Krok 28. `dependencies.py` - graf zależności i kolejność czytania**
-- **Funkcja:** dane do grafu zależności między plikami i szkic kolejności czytania kodu, bez modelu.
-- **Robimy:** `dependencies.build_dependencies(project_map)` bez nowych klas: pola `ProjectMap.dependency_edges` (pary ścieżek `[plik, plik, z którego korzysta]` z `references.files`, tylko między plikami źródłowymi robota - bez frameworku; bez wiedzy o technologii; węzły i punkty wejścia już są w mapie) i `ProjectMap.reading_order` (od punktów wejścia w głąb, alfabetycznie na każdym poziomie, każdy plik raz - cykle bez zawieszenia; pliki nieosiągalne na końcu); wołane na końcu `scanner.build_project_map`.
-- **Sprawdzamy:** graf robota 01 (`main.py` → moduły `src/`) i lista kolejności (`src/__init__.py` na końcu); robot 02 - dwa punkty wejścia bez krawędzi; sztuczny cykl dwóch plików nie zawiesza obliczeń, krawędź do skopiowanego frameworku odpada.
-
-**Krok 29. `main.py` - skan i zapis wyników**
-- **Funkcja:** pierwszy użyteczny przebieg: mapa projektu (z grafem zależności i kolejnością czytania) w katalogu wyników robota.
-- **Robimy:** `--project` wymagany; config → skan (`build_project_map`, graf w środku) → `output.create_run_store` → `dev_agents_doc/project_map.json`; podsumowanie na ekranie (technologia, role, punkty wejścia, frameworki, jednostki, najdłuższa jednostka, pliki tekstowe, ścieżka zapisu); nierozpoznana technologia → błąd (kod 1) przed założeniem `dev_agents_doc/`; katalog wyników obcy albo bez prawa zapisu → komunikat z `output.py`.
-- **Sprawdzamy:** `python main.py --project <robot 02>` tworzy `project_map.json` w `<robot 02>\dev_agents_doc\` (w mapie `run.bat` z treścią, `run` - linie 41-411, `requirements.txt`); drugi start - ten sam wynik, katalog wyczyszczony; bez `--project` - błąd argparse; katalog bez kodu - błąd, nic nie zapisane. Robot 01 tylko do odczytu - jego mapę pokazuje `python -m dev_agents.scanner` (bez zapisu). ✅ **M3**
-
-### Faza D - Szablon przewodnika i HTML bez modelu
-
-**Krok 30. `guide_template.yaml` + `guide_template.py`**
-- **Funkcja:** struktura przewodnika (zakładki i sekcje) opisana poza kodem, żeby zespół mógł ją zmieniać bez programowania.
-- **Robimy:** `knowledge_base/templates/guide_template.yaml` odwzorowujący makietę: 7 zakładek (Przegląd i uruchomienie - na górze metryczka typu `config`, Przepływ działania, Ścieżki procesu, Struktura projektu, Zmiany i rozszerzenia, Błędy i naprawa - z sekcją „Ryzykowne miejsca” typu `table` ze źródłem `code`, Dla dewelopera), przy każdej opis do kart „jak czytać”; dla sekcji: `id`, `title`, `type` z zamkniętej listy (`text`, `list`, `steps`, `code`, `table`, `glossary`, `io`, `cards`, `config`, `tree`, `dependency_graph`, `flow`, `paths`, `recipes`), `source` (`llm`/`scanner`/`code`), `required` (sekcja zawsze widoczna; gdy z kodu nic nie wynika, pokazuje „nie wynika z kodu”, nigdy wymyśloną treść), `instruction`, przy `table` kolumny, opcjonalnie `technologies` (lista technologii, dla których sekcja się pojawia, np. „venv i pip” tylko dla `python`; brak pola = wszystkie); `guide_template.py`: klasy Pydantic (`GuideTemplate`, `TemplateTab`, `TemplateSection`) i sprawdzenie zwykłym kodem (typ i źródło z zamkniętej listy, unikalne `id`, kolumny tabel, znane technologie z rejestru), `load_template`, `sections_for_technology`; ścieżka szablonu w configu: `paths.guide_template` (sprawdzana przy starcie). Prawdziwy szablon na razie bez filtrów technologii (makieta nie ma sekcji tylko dla Pythona).
-- **Sprawdzamy:** wydruk zakładek i sekcji dla `python`; filtr technologii na kopii szablonu w pamięci (sekcja z `technologies: [python]` znika dla `uipath`); nieznany typ, zdublowane `id`, nieznana technologia w filtrze albo tabela bez kolumn → czytelny błąd; brak pliku szablonu → błąd przy wczytaniu configu.
-
-**Krok 31. `guide_content.py` - treść przewodnika i diagram**
-- **Funkcja:** ogólny kształt treści, niezależny od konkretnych sekcji, oraz osobny, ścisły schemat diagramu przepływu.
-- **Robimy:** nowy moduł `dev_agents/guide_content.py` (mapa projektu zostaje w `schemas.py`): `FlowNode` (`id`, `kind`: `start`/`end`/`step`/`system`/`decision`, `label` - krótki opis biznesowo-techniczny, `description`, `module`, `functions`, `reads`, `writes`, `certain`), `FlowEdge` (`source`, `target`, `label`, `kind`: `normal`/`branch`/`loop`), `FlowGraph`; jedna klasa `GuideBlock` (`section_id` + pola zależne od typu: `paragraphs`, `items`, `steps`, `rows`, `terms`, `inputs`/`outputs`, `paths`, `recipes`, `code`, `config_items`) - jeden schemat JSON bez wariantów `anyOf`; klasy pomocnicze `Step`, `GlossaryTerm`, `IoItem`, `PathStep`, `ProcessPath`, `RecipeFile`, `Recipe`, `ConfigItem` (wpis metryczki: plik albo stała w kodzie z plikiem i linią, grupa, klucz, wartość dosłownie, rodzaj - `system`, `account`, `env_var`, `input_file`, `output_file`, `log`, `switch`, `other` -, `plain_password` - hasło wpisane wprost, czerwony znacznik -, znaczenie, miejsca użycia, `certain`); `GuideTab`, `GuideContent`; `Field(description=...)` dla modelu.
-- **Sprawdzamy:** przykładowa treść i diagram (dane z makiety) złożone ręcznie, wydruk JSON i zgodność po odczycie.
-
-**Krok 32. `flow.py` - spójność i układ diagramu (W1)**
-- **Funkcja:** gwarancja, że diagram jest poprawnym grafem, oraz układ liczony przez kod, nie przez model.
-- **Robimy:** `validate_flow()` zwracająca (problemy, ostrzeżenia): problemy - dokładnie jeden start, co najmniej jeden koniec, unikalne id, strzałki do istniejących klocków, każdy klocek osiągalny ze startu, z każdego klocka poza końcem wychodzi strzałka, decyzja ma co najmniej dwa wyjścia z etykietami, `step`/`system` mają moduł, cykl bez strzałki `loop`; ostrzeżenia - więcej niż `flow.max_nodes` klocków albo `flow.max_decisions` decyzji (znak, że szczegóły techniczne powinny zejść do wierszy „krok po kroku”); nowa sekcja `flow` w configu. `layout_flow()` → `{id: [wiersz, kolumna]}` w formacie skryptu z makiety: wiersze - porządek od startu w dół bez strzałek pętli (remis - kolejność klocków od agenta), kolumna 1 - objazd z decyzji (wchodzą tylko gałęzie, jedno wyjście do klocka, do którego prowadzi też inna strzałka), pętle jako strzałki powrotne rysowane przez skrypt.
-- **Sprawdzamy:** diagram z makiety: zero problemów i układ identyczny z makietą; przykładowy diagram robota 02; zepsute kopie (klocek bez wyjścia, strzałka do nieistniejącego klocka, decyzja z jednym wyjściem, dwa starty, cykl bez `loop`) → czytelna lista problemów; 31 klocków → ostrzeżenie o rozmiarze.
-
-**Krok 33. `render.py` - szkielet HTML, zakładki, „jak czytać” (W5)**
-- **Funkcja:** zamiana treści na samowystarczalny HTML w stylu makiety; pierwszy widoczny efekt.
-- **Robimy:** `pip install jinja2` (+ `requirements.txt`); `guide.css` i `guide.js` przeniesione z makiety jeden do jednego (cały skrypt: router zakładek, podpowiedzi, kopiowanie, rysowanie diagramu i grafu - diagram i graf rysują się tylko, gdy są ich dane), `guide.html.j2` (menu, stopka, zakładki, sekcje w kolejności z szablonu); CSS i JS wstawiane do pliku; `render_guide(content, template, project_map, templates_dir, generated_at)`; bloki `text`, `list`, `io`; blok `cards` z kart zakładek w `guide_template.yaml`; sekcja wymagana bez treści - „nie wynika z kodu”, opcjonalna bez treści - pominięta, typ z kolejnych kroków - widoczny znacznik; zakładka bez `lead` z pierwszą sekcją typu `text` - nagłówek „nazwa projektu: pierwszy akapit”, reszta jako lead; escapowanie zawsze włączone; test zapisuje HTML z przykładową treścią do `guide_test.html` w katalogu głównym repo (stała nazwa, w `.gitignore`).
-- **Sprawdzamy:** HTML otwiera się bez internetu (zero odwołań do zasobów zewnętrznych), zakładki się przełączają, karty prowadzą do zakładek, polskie znaki poprawne, `<script>` z treści widoczny jako tekst, wygląd zgodny z makietą.
-
-**Krok 34. `render.py` - bloki `steps`, `code`, `table`, `glossary`, `paths`, `recipes` (W2, W4, W6, W7)**
-- **Funkcja:** pozostałe bloki tekstowe: instalacja krok po kroku z kodem do skopiowania, tabele wymagań i błędów, słowniczek, ścieżki procesu z odwołaniami do klocków, przepisy zmian.
-- **Robimy:** szablony bloków; kolumny tabel z `guide_template.yaml` (także etykiety kart na telefonie); odwołania `paths` do numerów klocków diagramu (numer = pozycja w `flow.nodes`, link do zakładki Przepływ); oznaczenie „wywnioskowane” dla komórki tabeli zakończonej znacznikiem `[wywnioskowane]` (zdanie o znaczniku w poleceniach sekcji tabel w `guide_template.yaml`); nowy plik w przepisie w czerwonej ramce, opis zmiany pliku po najechaniu.
-- **Sprawdzamy:** przykładowa treść z każdym typem bloku wyświetla się jak w makiecie; tekst z `<script>` wyświetlany jako tekst (escapowanie); przycisk „Kopiuj” kopiuje blok kodu.
-
-**Krok 35. `render.py` - bloki: metryczka, drzewo, zależności do skopiowania, ryzykowne miejsca (W2, W6, W8)**
-- **Funkcja:** fakty o projekcie wstawiane przez kod (drzewo, zależności, długość jednostek) i metryczka w stałym układzie.
-- **Podział (decyzja użytkownika):** dwie części w ramach kroku 35, każda z własnym testem i commitem. Część 1: metryczka (`config`). Część 2: drzewo, zależności do skopiowania, ryzykowne miejsca (`analysis.long_unit_lines: 100`). Opisy po najechaniu w drzewie: fakty z kodu (rola, rozmiar, funkcje), wiersze `[ścieżka, czym jest, rola]` od pisarza mają pierwszeństwo. Hasła wpisane wprost (`plain_password`) kod sam dodaje do „Ryzykownych miejsc”, pisarz dopisuje komentarz.
-- **Część 1 (metryczka):** nagłówek z nazwami plików konfiguracyjnych albo „Ustawienia w kodzie” + zdanie od pisarza (pierwszy akapit bloku, np. gdzie i czym plik jest wczytywany); kafelki w stałej kolejności (pusty kafelek pominięty, rodzaj `other` tylko w tabeli); rozwijana tabela „Pełna konfiguracja” z wierszami grupującymi (sekcja pliku, nazwa pliku albo „w kodzie”); hasło wpisane wprost z czerwonym znacznikiem „hasło w pliku” / „hasło w kodzie”; pusta lista wpisów → „Robot nie ma konfiguracji - nie wynika z kodu.”
-- **Część 2 (drzewo, zależności do skopiowania, ryzykowne miejsca):** nowy moduł `guide_facts.py` (`build_tree`, `dependency_text`, `risky_rows`, `password_mark`), wołany przez `render.py`. Drzewo (`tree`): znaczniki ról jak w legendzie makiety (punkt wejścia, kod robota, konfiguracja, sekret), opis po najechaniu z faktów kodu (rola, rozmiar, funkcje z liniami), wiersze pisarza `[ścieżka, czym jest, rola]` mają pierwszeństwo, pliki frameworku pominięte z adnotacją. Zależności (`code` ze źródłem `scanner`): treść plików zależności bez zmian, przy kilku plikach z nagłówkami „# --- ścieżka ---”, bez pliku zdanie o braku. Ryzykowne miejsca (tabela ze źródłem `code`): najpierw hasła wpisane wprost, potem jednostki dłuższe niż `analysis.long_unit_lines` od najdłuższej; komentarz pisarza dopasowany po Miejscu i Pliku i liniach (bez komentarza zdanie domyślne), dodatkowe wiersze pisarza na końcu, brak wierszy → zdanie z progiem. `config.yaml`: sekcja `analysis` (`long_unit_lines: 100`, sprawdzana `> 0`, dziewiąty przypadek testowy configu).
-- **Robimy:** blok `config` (metryczka jak w makiecie) z `config_items` - w tej fazie na danych przykładowych, w fazie F od pisarza (krok 55): kafelki pogrupowane po rodzaju (systemy zewnętrzne, pliki, konta i zmienne środowiskowe, przełączniki), pod spodem tabela (klucz, wartość, znaczenie, używany w), hasło wpisane wprost z czerwonym znacznikiem „hasło w pliku”, „w kodzie” z plikiem i linią; brak konfiguracji → jedno zdanie. Blok `tree` z `ProjectMap` (role, sekrety „tylko metadane”, opisy po najechaniu - zaślepki do fazy F); blok `code` dla plików zależności; tabela „Ryzykowne miejsca” z jednostek dłuższych niż `analysis.long_unit_lines` (nowa sekcja w configu - tu po raz pierwszy potrzebna): jednostka, plik:linie, długość, komentarz (zaślepka - w fazie F od pisarza).
-- **Sprawdzamy:** robot 02: „Ryzykowne miejsca” z `run()`, drzewo z `run.bat`; robot 01: drzewo i `requirements.txt` z prawdziwej `project_map.json` z kroku 29; metryczka z danych przykładowych jak w makiecie; pusta lista wpisów → zdanie o braku konfiguracji.
-
-**Krok 36. Diagram przepływu w HTML (W1, W3)**
-- **Funkcja:** czytelny diagram całego procesu: start, klocki, strzałki, decyzje, pętle - z podpowiedzią po najechaniu (moduł, funkcje, czyta, zapisuje).
-- **Decyzje użytkownika (1A, 2A, 3A):** krok 36 to sam diagram (wiersze „Krok po kroku” w kroku 37, który skurczy się do typowanych kafelków wejść i wyjść, bo skrypt z makiety buduje wiersze z tych samych danych); diagram, który nie przechodzi `validate_flow`, nie jest rysowany (zamiast niego lista problemów, bo brakujący układ przerywa skrypt na całej stronie); klocek wywnioskowany (`certain = false`) z oznaczeniem „wywnioskowane” w podpowiedzi. Zrobione: `flow_view_data()` w `flow.py` (format skryptu z makiety: `term/step/sys/dec`, `from/to`, `func`, `desc`, flaga `unc`, `layout`), blok `flow` w `render.py` i szablonie (legenda, `<svg id="flow">`, JSON przez `tojson`, bez `h2` nad diagramem), podpowiedź w `guide.js` bez pustego „Moduł i funkcja”.
-- **Robimy:** blok `flow`: dane `FlowGraph` + układ z `flow.py` wstawione do HTML jako JSON; rysowanie SVG w `guide.js` jak w makiecie (kształty wg `kind`, numery klocków, etykiety „tak/nie”, czerwone przerywane powroty pętli, zawijanie długich napisów, widok na telefonie).
-- **Sprawdzamy:** diagram z makiety i diagram 25+ klocków (sztuczny) są czytelne na laptopie i w wąskim oknie; podpowiedź pokazuje dane klocka.
-
-**Krok 37. Przepływ krok po kroku pod diagramem (W3)**
-- **Funkcja:** dla każdego klocka wiersz „czyta - co się dzieje - zapisuje”, z tych samych danych co diagram, więc nie mogą się rozjechać.
-- **Decyzje użytkownika (1A, 2A, 3 tak):** wiersze rysuje skrypt (`guide.js`) z tych samych danych co diagram, a krok dokłada markup (nagłówek „Krok po kroku”, legenda rodzajów kafelków, nagłówki kolumn, kontener `#flowrows`); rodzaj kafelka (plik, zmienna środowiskowa, system zewnętrzny, dane w pamięci) jako pole schematu: `FlowNode.reads` i `writes` to listy `DataRef` (`name` i `kind`: `file`, `env`, `system`, `memory`), do skryptu trafia klasa kafelka `f`/`env`/`sys`/`mem`; funkcje klocka jako lista numerowana (`funcs` w danych skryptu). Zrobione: `guide_content.py` (`DataRef`), `flow.py` (`_view_ref`, `_view_refs`, `funcs`), szablon i `guide.js` (wiersze, kafelki z rodzaju, znacznik „wywnioskowane” w wierszu), polecenie dla pisarza w `guide_template.yaml`.
-- **Robimy:** wiersze generowane z `FlowGraph` (moduł, funkcje w kolejności, wejścia i wyjścia jako oznaczone „kafelki”: plik, zmienna, system, dane w pamięci); wyjścia decyzji; strzałki z powrotem pętli; kliknięcie klocka przewija do wiersza i go wyróżnia.
-- **Sprawdzamy:** kliknięcie klocka 9 w diagramie przewija do wiersza kroku 9; liczba wierszy = liczba klocków.
-
-**Krok 38. Graf zależności modułów i podpowiedzi słowniczka**
-- **Funkcja:** rysunek, który moduł importuje który, oraz definicje pojęć po najechaniu na nie w tekście.
-- **Robimy:** blok `dependency_graph` z `ProjectMap.dependency_edges` i `entrypoints` (warstwy od punktu wejścia, jak w makiecie); oznaczanie wystąpień terminów słowniczka w tekście (bezpiecznie, po escapowaniu) i dymek z definicją.
-- **Sprawdzamy:** graf robota testowego czytelny; termin pokazuje dymek; termin wewnątrz innego słowa nie jest oznaczany.
-- **Decyzje użytkownika (1B, 2A, 3A):** graf, kolejność czytania i dymki słowniczka w jednym kroku; węzłami grafu są punkty wejścia i moduły z krawędziami, pliki bez powiązań tylko w zdaniu pod grafem („Pliki bez powiązań z innymi plikami robota: 1 (src/__init__.py)”), robot bez importów dostaje zdanie zamiast rysunku; kolejność czytania: listę i kolejność daje kod (`reading_order`), pisarz dopisuje w `items` zdania „plik: zdanie” dopasowane po ścieżce (pozycja bez pasującego pliku trafia na koniec w całości). Zrobione: `guide_facts.py` (`dependency_graph_data`, `reading_items`), nowy `glossary.py` (indeks terminów, dopasowanie całych słów bez względu na wielkość liter, najdłuższy termin wygrywa, escapowanie kawałkami), filtr szablonu `terms` w akapitach, listach, krokach, opisach wejść i wyjść, komórkach tabel poza kodem, ścieżkach, przepisach i kolejności czytania, `guide.js` (dymek terminu: najechanie, fokus, kliknięcie przypina, Enter/spacja; poprawiony `drawDeps`), `guide.css` (`.tm`), instrukcje w `guide_template.yaml`, wariant testu `render robot01`.
-
-**Krok 39. Przewodnik z prawdziwego robota, sekcje modelu jako zaślepki**
-- **Funkcja:** zatwierdzenie wyglądu i układu na prawdziwych danych, zanim wydamy pierwszy token na treść.
-- **Robimy:** `main.py --render-only`: skan → sekcje `scanner` i `code` wypełnione, sekcje `llm` z zaślepką, diagram z danych przykładowych → `dev_agents_doc/guide.html`.
-- **Sprawdzamy:** przewodniki robotów 01 i 02 otwierają się offline; metryczka, drzewo, zależności do skopiowania, graf zależności i karty „jak czytać” prawdziwe; uwagi do wyglądu poprawione przed fazą E. ✅ **M4**
-- **Decyzje użytkownika (rekomendowane: A, A, A):** zaślepki składa nowy moduł `guide_placeholders.py` (tekst w nawiasach kwadratowych w kształcie typu sekcji, zdania „plik: [dlaczego…]” w kolejności czytania, wpisy metryczki z wartością „[wartość]” - bez haseł); diagram przykładowy ogólny, każdy napis z „[przykład]”; robot 01 tylko do odczytu: jego przewodnik w pamięci (`python -m dev_agents.guide_placeholders robot01` zapisuje `guide_test.html` w repo), prawdziwy zapis `dev_agents_doc/` przez `main.py --render-only` tylko na robocie 02. Metryczka ma zaślepki, a nie prawdziwe wartości: wartości pliku konfiguracyjnego przepisuje agent (kod ich nie parsuje).
-
-### Faza E - Prompty i baza wiedzy
-
-**Krok 40. Przenieś z doc-agents: `prompts.py`**
-- **Funkcja:** prompty poza kodem - zmiana polecenia dla agenta bez programowania.
-- **Robimy:** `render_prompt(prompts_dir, agent, variables)` → `(system, user)`, Jinja2 ze `StrictUndefined`.
-- **Sprawdzamy:** wyrenderowanie przykładowego promptu; brak zmiennej → błąd.
-
-**Krok 41. Przenieś z doc-agents: `knowledge.py`**
-- **Funkcja:** spis bazy wiedzy, z którego planner wybiera pliki, i bezpieczny odczyt tylko wewnątrz bazy.
-- **Robimy:** parser `index.md` (plik, „Kiedy użyć:”, „Tagi:”), `read_kb_file` z blokadą ścieżek spoza bazy.
-- **Sprawdzamy:** wydruk wpisów; próba odczytu `..\config.yaml` → odrzucona.
-
-**Krok 42. Treść bazy wiedzy**
-- **Funkcja:** wiedza, której nie ma w kodzie: dla kogo piszemy przewodnik, poziom szczegółów diagramu, konwencje zespołu, cykl życia frameworku.
-- **Robimy:** `guide_goals.md` (nowy: odbiorca, ton, poziom szczegółów, oznaczanie informacji wywnioskowanych i braków, sekrety wpisane wprost dosłownie i oznaczone, ryzykowne miejsca, ścieżki procesu); `diagram_rules.md` (osobny plik dla autora diagramu: **zasady diagramu** - jeden klocek na czynność widoczną dla biznesu, każdy kontakt z systemem zewnętrznym jako osobny klocek, pętle i decyzje jawnie, nazwy klocków czasownikiem, **na diagramie tylko decyzje widoczne dla biznesu - warunki techniczne i zagnieżdżone schodzą do opisu kroku**, limit ok. 30 klocków); `technologies/python.md` (z `python_conventions.md` z doc-agents) i `frameworks/roboforge.md` (z `rpa_framework.md` z doc-agents, z cyklem życia Roboforge) - po jednym pliku na technologię i framework, żeby dodanie kolejnych było dopisaniem pliku; metoda opcjonalna `Technology.knowledge_file()` wskazuje plik technologii; pliki technologii i wykrytych frameworków trafiają do agentów zawsze, niezależnie od wyboru plannera, dlatego `index.md` zawiera tylko pliki do wyboru (`guide_goals.md`, `diagram_rules.md`).
-- **Sprawdzamy:** `python -m dev_agents.knowledge` wypisuje wszystkie wpisy indeksu.
-
-### Faza F - Graf i agenci
-
-**Krok 43. Pierwszy graf: tylko skan**
-- **Funkcja:** szkielet przepływu LangGraph, do którego kolejno dołączamy agentów.
-- **Robimy:** `pip install langgraph` (+ `requirements.txt`); `context.py` (`RunContext`: config, `RunStore`, modele agentów, spis bazy wiedzy, szablon przewodnika); `state.py` (ścieżka projektu, mapa, graf zależności); `graph.py`: `START → scan → END`.
-- **Sprawdzamy:** `python -m dev_agents.graph` wypisuje stan końcowy z mapą projektu.
-- **Uczymy się:** `StateGraph`, węzeł jako funkcja, częściowa aktualizacja stanu, `Runtime[RunContext]`.
-
-**Krok 44. `main.py` uruchamia graf**
-- **Funkcja:** jeden sposób uruchamiania narzędzia - przez graf.
-- **Robimy:** zamiana bezpośredniego skanu na wywołanie grafu (zostaje `--render-only`).
-- **Sprawdzamy:** wynik taki sam jak w kroku 29.
-
-**Krok 45. Podgląd postępu**
-- **Funkcja:** na ekranie widać, który etap trwa i ile trwał - kilkuminutowy przebieg nie wygląda jak zawieszenie.
-- **Decyzje użytkownika (1C, 2A):** postęp raportują same węzły przez funkcję `report` w `RunContext`, a nie strumień LangGraph (tryb `tasks` wymaga checkpointera, tryb `updates` nie ma zdarzenia startu); linie tylko na ekran, bez pliku.
-- **Robimy:** nowy `dev_agents/progress.py`: `format_line` (`[GG:MM:SS] etap: tekst`), `format_seconds` (`0,4 s`), `print_line` (z natychmiastowym opróżnieniem bufora) i menedżer kontekstu `Stage` (start, `note()` w trakcie pracy, koniec `gotowe w X s - wynik` albo `BŁĄD po X s - Typ: komunikat` z puszczeniem wyjątku dalej); `RunContext.report` i `build_context(app_config, store, report)`; węzeł `scan` owinięty w `Stage`; `main.py` podaje `print_line` i po grafie wypisuje `razem: X s`. Każdy kolejny węzeł owija pracę w `Stage` i dopisuje `note()` tam, gdzie praca jest długa.
-- **Sprawdzamy:** `python -m dev_agents.progress` (etap udany, z postępem, bez wyniku, z błędem, format czasu); test grafu sprawdza dwie linie postępu węzła `scan`; przebieg `main.py` wypisuje start i koniec węzła `scan` z czasem i `razem`.
-
-**Krok 46. `schemas.py` - plan**
-- **Funkcja:** wynik pracy plannera: kolejność i wskazówki dla analityków oraz wiedza dla agentów.
-- **Decyzje (rekomendowane, tryb pracy fazy F: 1A, 2A, 3A):** analizujemy wszystkie jednostki z mapy (planner ustala kolejność i wskazówki, brakujące jednostki dopisze kod w kroku 47; bez pola `skipped`); pliki wiedzy w trzech listach (analitycy, autor diagramu, pisarze); bez pola `optional_sections` (opcjonalną sekcję pisarz pomija sam, gdy nie ma treści - zasada szablonu).
-- **Robimy:** w `schemas.py` `AnalysisTask` (`unit` - nazwa jednostki z mapy, `hint` - wskazówka) i `Plan` (`summary`, `tasks`, `analyst_knowledge`, `flow_knowledge`, `writer_knowledge`); `Field(description=...)`, schemat płaski bez `anyOf`.
-- **Sprawdzamy:** ręcznie złożony plan robota 02, wydruk JSON i zgodność po odczycie; schemat JSON klasy `Plan` bez `anyOf` i z opisem przy każdym polu; plan bez `summary` i `tasks` odrzucony przy odczycie.
-
-**Krok 47. Agent planner (bez grafu)**
-- **Funkcja:** podsumowanie robota, kolejność i wskazówki dla analityków oraz wiedza dla kolejnych agentów.
-- **Decyzje (rekomendowane, tryb pracy fazy F):** poprawki planu zwykłym kodem po odpowiedzi modelu (`complete_plan`): zadanie z nieznaną jednostką usuwane, powtórzone usuwane, jednostka pominięta przez plannera dopisywana na końcu z pustą wskazówką (analizujemy wszystko), plik wiedzy spoza spisu albo powtórzony usuwany; każda poprawka to uwaga w linii postępu; mapa projektu w prompcie bez pola `root` (ścieżka dysku niepotrzebna modelowi), z dosłowną treścią plików zależności, konfiguracji i uruchamiających, bez kodu źródłowego.
-- **Robimy:** `dev_agents/agents/planner.py` (`build_planner_variables`, `complete_plan`, `create_plan`, `planner_node` w `Stage`, `print_plan`), prompty `prompts/planner/system.md` i `user.md`, pole `plan` w `RunState`; węzeł dołącza do grafu krok 48.
-- **Sprawdzamy:** `python -m dev_agents.agents.planner` bez modelu (prompt bez kodu i bez ścieżki, z treścią konfiguracji i spisem wiedzy; poprawianie planu z pięcioma błędami; węzeł z udawanym modelem: `plan.json`, linie postępu); `python -m dev_agents.agents.planner <katalog robota>` z prawdziwym modelem czyta `dev_agents_doc/project_map.json` i wypisuje plan - dla robota 02 zadania `przetwarzanie.py`, potem `raport.py`, `run.bat` w podsumowaniu jako start, wiedza: `diagram_rules.md` dla autora diagramu i `guide_goals.md` dla pisarzy.
-
-**Krok 48. Graf: scan → planner**
-- **Funkcja:** planner jako etap przepływu.
-- **Robimy:** węzeł planner w grafie (START → scan → planner → END), zapis `plan.json`; wspólny udawany model `dev_agents/fakes.py` (`FakeStructuredModel`) do testów agentów bez sieci; `main.py` wypisuje linię o planie (liczba zadań, pliki wiedzy).
-- **Sprawdzamy:** przebieg tworzy `plan.json`; podgląd postępu pokazuje liczbę zadań; test grafu na udawanym modelu sprawdza pełność planu, zapis `plan.json` i linie postępu.
-
-**Krok 49. `schemas.py` - notatka analityka (W1-W7)**
-- **Funkcja:** ustrukturyzowana wiedza o jednej jednostce kodu - surowiec dla wszystkich zakładek.
-- **Robimy:** `ModuleNote` przeniesiony z doc-agents (przeznaczenie, automatyzowana aplikacja, kroki procesu, obsługa błędów, wejścia/wyjścia, konfiguracja, zależności, pułapki, wskazówki) i rozszerzony o: **czynności z odwołaniem do funkcji i linii, z danymi czytanymi i zapisywanymi** (surowiec diagramu), **ustawienia z konfiguracji i ze stałych w kodzie z miejscami użycia (plik:linia)** (surowiec metryczki), **trudne miejsca z uzasadnieniem** (surowiec „Ryzykownych miejsc”), **rolę w przepływie** (np. metoda wołana przez framework), **dostęp sieciowy** (adresy, porty, systemy), **wymagania uruchomieniowe** (aplikacje, sterowniki, konta, nazwy zmiennych), **punkty rozszerzeń**, **możliwe błędy z objawem i naprawą**, **konwencje**, **kandydatów do słowniczka**; przy wnioskach flaga pewności. Wszystkie listy mogą być puste, a pola tekstowe przyjmują „nie wynika z kodu” - schemat nie zmusza modelu do wymyślania. Dodatkowo `part`/`parts` dla notatek z kawałków długiej funkcji (krok 51).
-- **Decyzje (krok zrobiony, poprawione w kroku 50):** pierwsza wersja schematu (z polami domyślnymi i `ge=1`) nie przeszła na bramce Kwadratu przy pierwszym prawdziwym wywołaniu analityka: najpierw 400 `property 'minimum' is not supported` (ograniczenia liczbowe), potem 400 `The compiled grammar is too large`. Pierwsza hipoteza (koszt rośnie z liczbą pól opcjonalnych) była błędna - biblioteka openai i tak wysyła wszystkie pola jako wymagane. **Limit zmierzony** skryptem `scripts/probe_schema.py` na prawdziwej bramce (model small, `json_schema`): przechodzi schemat do **48 pól po rozwinięciu klas zagnieżdżonych** (pole klasy użytej dwa razy liczy się dwa razy), 49 już nie (płaski obiekt: 40 OK, 80 odpada; `ModuleNote` od 16. pola, 49 pól); osobny limit: najwyżej **16 pól typu `tekst albo null`**; brak ograniczeń liczbowych. Bez znaczenia: głębokość zagnieżdżenia (5 poziomów OK), enumy `Literal` (40 pól OK), wielokrotne użycie tej samej klasy (16 razy OK), pola z wartością domyślną. Wersja końcowa: schemat notatki rozbity na dwie odpowiedzi modelu - `NoteFlow` (przebieg: 22 pola) i `NoteDetails` (ustawienia, wymagania, ryzyka: 32 pola) - a `ModuleNote(NoteDetails, NoteFlow)` to ich złożenie (54 pola, nie jest wysyłany do modelu); wszystkie pola wymagane (model zwraca `[]` albo `""`), bez ograniczeń liczbowych i długościowych, bez `part`/`parts` (notatki kawałków z kroku 51 składa kod), ustawienia w klasie `NoteSetting`, dostęp sieciowy w `NoteRequirement` (rodzaj `network`), flaga `certain` tylko przy czynnościach i ustawieniach (w tabelach niepewność to tekst `[wywnioskowane]`); dane czynności to `DataRef` z `guide_content.py`; `process_steps` obok `actions`. Test pilnuje: schematy dla modelu (`Plan`, `NoteFlow`, `NoteDetails`) mają najwyżej `MAX_MODEL_SCHEMA_PROPERTIES` = 40 pól (`count_schema_properties()`, zapas względem 48), brak `anyOf`, brak ograniczeń, opis przy każdym polu, części dają razem dokładnie pola `ModuleNote`.
-- **Uwaga na kroki 53-56 (zmierzone):** liczba pól po rozwinięciu klas: `FlowGraph` 19 (mieści się), `GuideBlock` 45 i `GuideTab` 47 (tuż pod limitem 48 bramki, ponad limitem testu 40), `GuideContent` 69 (nie idzie do modelu). Przed pierwszym prawdziwym wywołaniem pisarzy (krok 55) schemat odpowiedzi musi mieć najwyżej 40 pól: osobny, wąski schemat na typ sekcji zamiast jednego `GuideBlock` ze wszystkimi typami, albo kilka wywołań na zakładkę; test grafu/pisarza dodaje `count_schema_properties()` dla każdego schematu wysyłanego do modelu. Test `python -m dev_agents.schemas` już wypisuje UWAGĘ dla schematów ponad limitem.
-- **Sprawdzamy:** ręcznie złożona notatka, wydruk JSON; notatka z pustymi punktami rozszerzeń przechodzi walidację; notatka minimalna; schemat bez `anyOf` i z opisem przy każdym polu; odrzucenie błędnych danych.
-
-**Krok 50. Agent analityk (bez grafu)**
-- **Funkcja:** zrozumienie jednej jednostki kodu: pełny kod z numerami linii + jednostki z zakresami + konfiguracja i pliki uruchamiające + wybrana wiedza → notatka.
-- **Robimy:** `agents/analyst.py` przeniesiony z doc-agents i dostosowany do nowej notatki; kod podawany z numerami linii (żeby odwołania w notatce były dokładne); limit `analysis.max_file_size_kb` (większy plik - analiza po kawałkach z kroku 51); prompty `analyst/*`.
-- **Decyzje (krok zrobiony):** `analysis.max_file_size_kb: 100` w `config.yaml` (plik większy - `ValueError` z nazwą pliku, po kawałkach dopiero krok 51); wspólne `agents/common.py` (wybór i skład plików wiedzy: technologia, frameworki, pliki plannera; numerowanie linii) zamiast kopii w każdym agencie; kod i pliki tekstowe z numerami linii `   12| kod`; pliki `secret` nigdy nie są czytane; kod poprawia odpowiedź modelu (nazwa jednostki z zadania, linia czynności spoza pliku → 0, `part`/`parts` = 1) i zgłasza uwagi; test z argumentami `<katalog robota> <jednostka>` woła prawdziwy model, niczego nie zapisuje (można podać robota 01 - czytany jest tylko kod jednostki i pliki tekstowe). **Notatka w dwóch wywołaniach modelu na jednostkę** (`NoteFlow` i `NoteDetails`, ten sam kod, opis części w `prompts/analyst/part_flow.md` i `part_details.md`, składanie `merge_note()`), bo cała notatka ma więcej pól niż przyjmuje bramka; koszt: kod jednostki wysyłany dwa razy.
-- **Sprawdzamy:** notatka dla `main.py` robota 01: cykl życia Roboforge jako przepływ wołany przez framework, adresy stron w dostępie sieciowym, sensowne punkty rozszerzeń i błędy, odwołania do linii zgodne z kodem, niepewność oznaczona.
-
-**Krok 51. Analityk: długie pliki po kawałkach**
-- **Funkcja:** plik na setki linii jest przeczytany w całości, w porcjach - opis robota „spaghetti” opiera się na kodzie, nie na domysłach.
-- **Robimy:** w `agents/analyst.py`: plik dłuższy niż `analysis.chunk_lines` dzielony zwykłym kodem po granicach jednostek z `units()`; jednostka dłuższa niż limit dzielona po liczbie linii (z małym zakładem); kawałki analizowane **po kolei**, każdy z: listą jednostek pliku (gdzie jest), krótkim podsumowaniem poprzednich kawałków i swoim kodem z numerami linii; notatki kawałków (`part`/`parts`) składane zwykłym kodem w jedną notatkę (czynności w kolejności linii, błędy, wejścia i wyjścia bez duplikatów). Podgląd postępu pokazuje „kawałek 3/7”.
-- **Decyzje (krok zrobiony):** logika podziału i składania w osobnym module `agents/chunks.py` (bez modelu, własny test): `split_ranges` tnie po końcach jednostek z `units()` leżących w drugiej połowie kawałka, a bez takiej granicy w środku z zakładem `analysis.chunk_overlap_lines` (10); `plan_chunks` pakuje krótkie pliki jednostki razem, długi plik tnie (jednostka krótsza niż `analysis.chunk_lines` = 300 to jeden kawałek, jak dotąd); każdy kawałek to dwa wywołania modelu (`NoteFlow`, `NoteDetails`) z tym samym kodem z **bezwzględnymi numerami linii**, listą jednostek pliku z kontekstu projektu i podsumowaniem poprzednich kawałków składanym przez kod z ich notatek (cel i tytuły pierwszych 8 czynności); sekcja `<kawalek>` w `prompts/analyst/user.md` (warunkowa, tylko gdy kawałków więcej niż jeden); `merge_chunk_notes`: cele połączone, rola w przepływie z pierwszego niepustego kawałka, listy bez powtórzeń (czynności po tytule, funkcji i linii - zakład nie dubluje), ustawienia z tym samym kluczem łączą `used_in`; `analyze_unit` dostaje funkcję `note` do linii postępu "kawałek 3/7: zakres" (węzeł z kroku 52 poda `Stage.note`); `analysis.max_file_size_kb` zostaje twardym limitem pliku (błąd z nazwą pliku), a o podziale decyduje `analysis.chunk_lines`; test configu sprawdza dwa nowe pola. Koszt: kod jednostki idzie do modelu dwa razy na kawałek.
-- **Sprawdzamy:** robot 02: `run()` analizowana w kilku kawałkach; złożona notatka zawiera czynności z całego zakresu linii (porównanie ręczne z kodem); krótkie pliki robota 01 analizowane jednym wywołaniem.
-
-**Krok 52. Graf: równolegli analitycy**
-- **Funkcja:** analiza wszystkich jednostek naraz.
-- **Robimy:** krawędź warunkowa `dispatch_analysts` za plannerem: `Send("analyst", {project_map, plan, task})` na każde zadanie; węzeł `analyst_node` (w `agents/analyst.py`) woła `analyze_unit` z `Stage.note` i zapisuje `notes/<jednostka>.json`; w stanie pola `task` i `notes` (reducer `operator.add`); `analysis.max_concurrency` (4) w configu, przekazane jako `config={"max_concurrency": n}` przez `graph.run_config()` (main.py i test); test na udawanym analitykach (dwa wywołania na kawałek).
-- **Sprawdzamy:** liczba notatek = liczba zadań; podgląd postępu pokazuje analityków z czasami.
-- **Uczymy się:** `Send`, reducery, równoległe węzły.
-
-**Krok 53. Agent autor diagramu (bez grafu) (W1)**
-- **Funkcja:** diagram całego procesu od startu do końca, z notatek wszystkich analityków - kręgosłup przewodnika.
-- **Robimy:** `agents/flow_writer.py` (czysta funkcja `write_flow()` + węzeł); odpowiedź jako `FlowGraph`; po odpowiedzi `flow.validate_flow()` - przy problemach albo ostrzeżeniu o rozmiarze jedno ponowne wywołanie z listą problemów w prompcie; prompty `flow_writer/*`; zasady diagramu (`diagram_rules.md`) i wiedza technologii/frameworka idą w `<baza_wiedzy>`; do promptu tylko pola przebiegu notatek (`NoteFlow`), w kolejności zadań planu; ponowienie wybiera lepszą z dwóch wersji (mniej problemów), niespójny diagram jest zwracany z listą problemów, nie przerywa przebiegu; `state.flow`; bez podpinania do grafu (krok 54).
-- **Sprawdzamy:** diagram robota 02 z notatek z `dev_agents_doc/notes/` (bez ponownej analizy; robot 01 dopiero, gdy będzie sposób zapisu wyników poza jego katalogiem - notatki zawierają hasła dosłownie): spójne według `validate_flow`, diagram robota 02 mieści się w limicie mimo funkcji spaghetti, podgląd HTML zakładki Przepływ; z samego diagramu da się opowiedzieć proces (ocena użytkownika).
-
-**Krok 54. Graf: autor diagramu po analitykach**
-- **Funkcja:** diagram jako etap przepływu, zanim powstaną pozostałe zakładki.
-- **Robimy:** węzeł `flow_writer` (z kroku 53) po analitykach (krawędź `analyst -> flow_writer` czeka na wszystkich), zapis `flow.json`, diagram w stanie; test grafu z udawanym autorem diagramu; `main.py` wypisuje liczbę klocków.
-- **Sprawdzamy:** przebieg tworzy `flow.json`; podgląd postępu pokazuje liczbę klocków i wynik sprawdzenia spójności.
-
-**Krok 55. Agent pisarz zakładki (bez grafu) (W2, W4, W6, W7)**
-- **Funkcja:** treść jednej zakładki: sekcje z `guide_template.yaml`, napisane z notatek, mapy projektu, konfiguracji i **gotowego diagramu** (ścieżki, błędy i przepisy odwołują się do numerów klocków).
-- **Robimy:** `agents/writer.py` (czysta funkcja `write_tab()` + węzeł `writer_node`, pola stanu `tab_id`, `tabs`); odpowiedź modelu w schemacie zakładki budowanym z sekcji zakładki (`tab_response_model`, tylko pola potrzebne sekcjom, ≤40 pól) i zamienianym na `GuideTab`; pole szablonu `writer_adds` dla sekcji `scanner`/`code`, do których pisarz dokłada wiersze lub zdania (drzewo, ryzykowne miejsca, kolejność czytania); kod sprawdza wynik (`check_tab`: brak wymaganej sekcji, liczba komórek wiersza, wpis metryczki bez znaczenia, ścieżka główna, odwołania do klocków) i raz ponawia; sekcje `scanner`/`code` wypełnia kod, model tylko sekcje `llm`; pisarz zakładki Przegląd dostaje pliki konfiguracyjne i ustawienia z notatek i zwraca `config_items` (metryczkę) - znaczenie po jednym zdaniu na klucz, z oznaczeniem „wywnioskowane”, gdy nie wynika wprost z kodu lub komentarza; pisarz zakładki Błędy - komentarze do „Ryzykownych miejsc” z trudnych miejsc w notatkach; prompty `writer/*`.
-- **Sprawdzamy:** zakładki „Przegląd i uruchomienie” i „Ścieżki procesu” z istniejących notatek i `flow.json` - wydruk JSON i podgląd HTML; ścieżki odwołują się do istniejących klocków; każdy klucz metryczki ma znaczenie.
-
-**Krok 56. Graf: równolegli pisarze + składanie treści**
-- **Funkcja:** wszystkie pozostałe zakładki pisane naraz, potem złożone w jedną treść ze sprawdzeniem kompletności.
-- **Robimy:** węzeł `plan_tabs` (kod: `tab_ids` ze stanu = zakładki szablonu z sekcjami dla pisarza) i drugi `Send` (`dispatch_writers`, po jednym pisarzu na zakładkę poza Przepływem), zapis `tabs/<zakładka>.json`; węzeł `assemble` (`assemble.py`, kod): `GuideContent` z diagramem i zakładkami w kolejności szablonu (bez bloków skanera - sekcje scanner/code wypełnia renderer z mapy projektu), braki wymaganych sekcji, odwołania do nieistniejących klocków, wpisy metryczki bez znaczenia, problemy diagramu, `guide_content.json`; braki nie przerywają przebiegu.
-- **Sprawdzamy:** wszystkie zakładki w `tabs/`, `guide_content.json` kompletny, braki (jeśli są) wypisane.
-
-**Krok 57. Graf: render i finalize**
-- **Funkcja:** gotowy przewodnik HTML na końcu przebiegu.
-- **Robimy:** węzeł `finalize`: render `guide_content.json` → `dev_agents_doc/guide.html`.
-- **Sprawdzamy:** pełne przebiegi na robotach 01 i 02 tworzą `guide.html` z treścią we wszystkich zakładkach; w robocie 02 przepływ funkcji spaghetti opisany kawałek po kawałku, bez zgadywania.
-
-**Krok 58. Agent recenzent (bez grafu)**
-- **Funkcja:** kontrola jakości: braki i spójność sprawdza kod, prawdziwość i konkretność ocenia model.
-- **Robimy:** `ReviewResult` (`approved`, `issues`, `suggestions`) i `ReviewIssue` (`target`: `flow` albo id zakładki pisarza, `section_id`, `description`) w `schemas.py`; `agents/reviewer.py` (`review_guide`, `reviewer_node` zapisujący `review.json`, pole stanu `review`; kod sprawdza adresata, sekcję i opis uwagi, ponawia raz, odrzuca uwagi bez adresata, ustawia `approved`; wiedza: pliki plannera dla pisarzy i autora diagramu; węzeł niepodpięty do grafu - to krok 59); prompty `prompts/reviewer/`; prompt: `issues` = zdanie niepoparte notatkami, sprzeczność, brak kroku lub ścieżki, **diagram zbyt ogólny** (czynność widoczna w notatkach bez klocka), ogólnik zamiast wskazówki, sekret, **treść wymyślona tam, gdzie notatki mówią „nie wynika z kodu”**, diagram przeładowany szczegółami technicznymi; `suggestions` = powtórzenia, sformułowania, styl. **Puste pole albo „nie wynika z kodu” nie jest uwagą.**
-- **Sprawdzamy:** recenzja `guide_content.json` z poprzedniego przebiegu, wydruk uwag z przypisaniem do zakładek.
-
-**Krok 59. Graf: pętla recenzji tylko dla części z uwagami**
-- **Funkcja:** poprawki celowane: przepisywany jest diagram lub tylko zakładki, których dotyczą uwagi.
-- **Robimy:** graf assemble -> reviewer -> krawędź warunkowa `dispatch_review` (koniec albo `flow_fix`, albo `Send` do pisarzy zakładek z uwagami); `flow_fix_node` poprawia diagram z uwagami recenzenta, potem `dispatch_rewrites` wysyła `Send` do zakładek z uwagami i zakładek odwołujących się do klocków (ścieżki z `node_id`); pisarz i autor diagramu dostają poprzednią wersję i uwagi (`previous_tab`, `review_issues`) już w pierwszym wywołaniu; nowa wersja zakładki dochodzi na koniec `tabs` (assemble bierze ostatnią); `limits.max_review_rounds: 2` w `config.yaml` (liczba recenzji; decyzję `fixes_pending` liczy reviewer, bo krawędź widzi tylko stan); historia `review_NN.json`; logika wyboru w `review_loop.py`; `main.py` wypisuje podsumowanie recenzji.
-- **Sprawdzamy:** przy limicie 2 widać jedną rundę poprawek, przepisane tylko części z uwagami, końcowy `guide.html`; ręczna weryfikacja kilku stwierdzeń z kodem i ocena diagramów obu robotów przez użytkownika. ✅ **M5**
-- **Uczymy się:** krawędzie warunkowe, cykl w grafie, `Send` z krawędzi warunkowej.
-
-### Faza G - Ergonomia
-
-**Krok 60. Opisy w drzewie projektu**
-- **Funkcja:** podpowiedzi „czym jest / rola” przy plikach drzewa wypełnione treścią, nie zaślepkami.
-- **Robimy:** opisy jednostek kodu z notatek analityków (przeznaczenie), opisy plików niebędących kodem z roli i notatek (np. kto używa `config.yml`); bez nowych wywołań modelu.
-- **Sprawdzamy:** najechanie na `src/report.py` i `config.yml` w przewodniku robota pokazuje sensowny opis.
-
-**Krok 61. Licznik kosztów**
-- **Funkcja:** koszt i zużycie tokenów każdego przebiegu, per agent - przed dokumentowaniem wielu robotów.
-- **Robimy:** callback zliczający tokeny, sekcja `pricing` w configu, `usage.json` i podsumowanie na końcu przebiegu.
-- **Sprawdzamy:** koszt przebiegu zgadza się z grubsza z Claude Console.
-
-**Krok 62. Przebieg kontrolny na drugim projekcie**
-- **Funkcja:** sprawdzenie na prawdziwym projekcie, większym i mniej uporządkowanym niż roboty testowe (najlepiej taki, który zespół uważa za trudny w utrzymaniu).
-- **Robimy:** pełny przebieg; obserwacje (jakość diagramu, czas, koszt, limity kontekstu) w `dev_log/raport_wykonania.md`. Poprawki zgłaszamy jako nowe kroki planu.
-- **Sprawdzamy:** przewodnik powstaje; lista obserwacji i proponowanych kroków w raporcie.
-
-**Krok 63. README**
-- **Funkcja:** instrukcja dla kolejnego dewelopera: instalacja, uruchomienie, przełączenie na miasto, co jest w `dev_agents_doc/`, **jak dodać technologię i framework**.
-- **Robimy:** `README.md` z rozdziałami „Dodanie frameworku Pythona” (wpis w `scan.frameworks` + plik w `knowledge/frameworks/`) i „Dodanie technologii” (klasa w `technologies/`, rejestracja, plik w `knowledge/technologies/`, ewentualne sekcje szablonu z filtrem `technologies`, test na przykładowym projekcie).
+Kamienie milowe: M1-M5 osiągnięte (krok 59) · **M6** makieta v2 zaakceptowana (krok 74) · **M7** robot 03 przechodzi pełny przebieg, a zmiana sekcji nie wymaga zmiany kodu (krok 82) · **M8** przepływ dwupoziomowy na robotach 02 i 03 (krok 99) · **M9** nowy przewodnik oceniony przez zespół (krok 104) · **M10** działa na mieście (krok 111).
+
+Fazy: G Stabilność dużych robotów (60-70) · H Makieta v2 (71-74) · I Szablon steruje wszystkim (75-82) · J Treść deweloperska i wiarygodność (83-89) · K Przepływ dwupoziomowy (90-99) · L Opis biznesowy i jakość (100-104) · N Ergonomia (105-106) · O Miasto (107-111). Litery M nie używamy, żeby nie myliła się z kamieniami milowymi.
+
+Dawne kroki 60-68: 60 (opisy w drzewie) - zrealizowany w krokach 35 i 55 (`writer_adds` drzewa); 61 (licznik kosztów) → krok 62; 62 (przebieg kontrolny) → 106; 63 (README) → 105; 64-68 (miasto) → 107-111.
+
+### Faza G - Stabilność dużych robotów
+
+Cel: robot z co najmniej dwoma skryptami po 2000+ linii nie wywraca przebiegu, a każda awaria zostawia ślad do diagnozy.
+
+**Krok 60. Porządki po fazie F i start nowego planu**
+- **Funkcja:** raport i plan odpowiadają stanowi repo, zanim zaczną się nowe prace.
+- **Robimy:** wpis kroku 59 w `raport_wykonania.md` (commit „Krok 59: pętla recenzji…”), M5 ✅; wpisy kroków 57-59 do archiwum `raport_wykonania_fazy_F_57-59.md` (jak poprzednie); nowa tabela faz G-O i kamieni M6-M10 w podsumowaniu raportu; sprawdzenie, że archiwa `plan_kroki_fazy_A-D.md` i `plan_kroki_fazy_E-F.md` zawierają kroki 1-59 bez zmian; przeczytanie sekcji 9 `plan.md` („Skąd te zmiany”) i zapisanie w raporcie pytań do planu, jeśli są.
+- **Sprawdzamy:** podsumowanie raportu: fazy A-F ✅, G-O ⬜; użytkownik potwierdza.
+
+**Krok 61. Log przebiegu do pliku**
+- **Funkcja:** każda awaria (także na mieście) zostawia ślad: który etap, które wywołanie modelu, ile weszło i wyszło, jaki błąd. Bez tego problemy dużych robotów to zgadywanie.
+- **Robimy:** `RunContext` dostaje funkcję `log`; każda linia postępu trafia także do `dev_agents_doc/run_log.txt` (dopisywanie z opróżnieniem bufora po każdej linii - przerwany przebieg zostawia plik); `invoke_structured` przyjmuje opcjonalną funkcję `log` i dla każdego wywołania zapisuje: agenta, cel (jednostka, kawałek, ścieżka, zakładka), liczbę znaków promptu, tokeny wejścia i wyjścia z `usage_metadata`, `finish_reason`, numer próby i czas; błąd węzła z pełnym tracebackiem; linia podsumowania na końcu. Zwykły zapis do pliku, bez konfiguracji modułu `logging`.
+- **Sprawdzamy:** przebieg robota 02 → `run_log.txt` z liniami wszystkich etapów i wywołań; test z udawanym modelem, który rzuca wyjątek w analityku → plik istnieje, zawiera ostatnie wywołanie i traceback.
+
+**Krok 62. Zużycie tokenów i koszt (dawny krok 61)**
+- **Funkcja:** wiadomo, ile kosztuje i ile trwa przebieg dużego robota - podstawa decyzji w kroku 70.
+- **Robimy:** suma tokenów i czasu per agent i per wywołanie z danych zbieranych w kroku 61; sekcja `pricing` w `config.yaml` (szkic w `plan.md`); `usage.json` w `dev_agents_doc/` (agent, liczba wywołań, tokeny wejścia i wyjścia, koszt, czas, największy prompt) i podsumowanie na końcu przebiegu w konsoli.
+- **Sprawdzamy:** przebieg robota 02 - koszt z grubsza zgodny z Claude Console; `usage.json` czytelny.
+
+**Krok 63. Robot testowy 03, część 1: szkielet, moduły wspólne, atrapy systemów**
+- **Funkcja:** materiał do stress testu, odwzorowujący „hardcorowego” robota zespołu: wiele systemów, długie skrypty, bez porządku. Reguły stylu z `AGENTS.md` go **nie dotyczą** - to materiał testowy, nie kod narzędzia (jak robot 02).
+- **Robimy:** `tests\03_robot_hardcore\`: `run.bat` (dwa skrypty po kolei), `config.yaml` robota (adresy, ścieżki, nazwy zmiennych, przełącznik raportowania online/offline), `common\omni_page.py` (klasa `OmniPage`, GUI), `common\crm_fix_actions.py` (klasa `CRMFixActions`, GUI), `common\crm_mobile.py` (GUI), `common\campus_api.py` (klient REST z adresem `https://...`), `common\rtpo.py` (raport do RTPO przez `pyodbc` i tryb offline do lokalnego SQLite z tą samą tabelą), ścieżki do udziału sieciowego (`\\serwer\...`) i OneDrive; **tryb symulacji** (`ROBOT03_SYMULACJA=1`): klasy GUI, API i bazy to atrapy, które wypisują każdą czynność do `symulacja.log` i pracują na danych przykładowych w `dane\`.
+- **Sprawdzamy:** import modułów bez błędów; krótki skrypt próbny w trybie symulacji zapisuje czynności do `symulacja.log`.
+
+**Krok 64. Robot 03, część 2: skrypt `obsluga_zgloszen.py` (2000+ linii)**
+- **Funkcja:** pierwszy z dwóch długich skryptów - realistyczny proces z wieloma wariantami spraw.
+- **Robimy:** skrypt co najmniej 2000 linii i ponad 100 KB: funkcja główna na kilkaset linii z warunkami zagnieżdżonymi na 5 poziomów, kilkanaście rodzajów spraw z osobnymi gałęziami, pętle po rekordach, `try/except` z ponowieniami, zmienne globalne, nazwy mieszane PL/EN, bez docstringów; korzysta z `OmniPage`, `CRMFixActions` i RTPO; **działa w trybie symulacji** na danych przykładowych. Pisany w kilku częściach (jeden plik), każda część sprawdzona uruchomieniem.
+- **Sprawdzamy:** liczba linii i rozmiar pliku (polecenie PowerShell w raporcie); symulacja kończy się bez błędu, `symulacja.log` zawiera czynności z kilku gałęzi.
+
+**Krok 65. Robot 03, część 3: skrypt `rozliczenia.py` (2000+ linii) i przebieg całego robota**
+- **Funkcja:** drugi długi skrypt i cały robot uruchamiany tak jak u zespołu.
+- **Robimy:** `rozliczenia.py` co najmniej 2000 linii, w tym samym stylu: Campus API, CRM Mobile, odczyt z udziału sieciowego, zapis na OneDrive, raport RTPO albo offline SQLite; `run.bat` uruchamia oba skrypty; `symulacja.log` z całego przebiegu zachowany jako `symulacja_wzorzec.log` - **wzorzec czynności** do sprawdzania ścieżek i opisu biznesowego (fazy K i L).
+- **Sprawdzamy:** `run.bat` w trybie symulacji przechodzi oba skrypty; wzorzec zapisany; liczby linii obu skryptów w raporcie.
+
+**Krok 66. Diagnoza na robocie 03** `[zgoda]`
+- **Funkcja:** wiadomo dokładnie, co i gdzie psuje się na dużym robocie, zanim cokolwiek naprawimy.
+- **Robimy:** pełny przebieg `main.py --project <robot 03>` na Kwadracie; analiza `run_log.txt` i `usage.json`; w raporcie lista awarii i wąskich gardeł (etap, przyczyna, rozmiary promptów, czasy) z oceną, które usuwają kroki 67-69, a które wymagają kroków dodatkowych. Znani podejrzani: twardy limit `analysis.max_file_size_kb` (plik ponad 100 KB nie jest czytany, a jedna nieudana jednostka przerywa przebieg - decyzja z kroku 52), rozmiar promptu autora diagramu (notatki wszystkich jednostek naraz), rozmiar promptu pisarzy (pełne notatki wszystkich jednostek w każdej zakładce), ucięcie odpowiedzi na `max_tokens`, czas odpowiedzi bramki.
+- **Sprawdzamy:** wpis diagnozy w raporcie; użytkownik zatwierdza listę kroków naprawczych. Kroki spoza 67-69 dopisujemy jako 70a, 70b… po jego decyzji.
+
+**Krok 67. Duży plik idzie do kawałków zamiast błędu**
+- **Funkcja:** skrypt na tysiące linii jest analizowany po kawałkach jak każdy długi plik (mechanizm z kroku 51), zamiast przerywać przebieg.
+- **Robimy:** `read_unit_files` nie odrzuca pliku tylko dlatego, że jest długi - o podziale decyduje `analysis.chunk_lines`; `analysis.max_file_size_kb` staje się bezpiecznikiem dla plików absurdalnych (domyślnie 2048 KB) - plik powyżej bezpiecznika daje ostrzeżenie (krok 69) zamiast błędu; komentarz w `config.yaml`.
+- **Sprawdzamy:** robot 03: oba skrypty analizowane w kawałkach (linie postępu „kawałek n/N”, log); sztuczny plik 3 MB w kopii robota 02 → ostrzeżenie (po kroku 69), przebieg idzie dalej.
+
+**Krok 68. Kawałek, który się nie udał, dzielony na pół**
+- **Funkcja:** gdy kawałek jest za duży dla modelu (odpowiedź ucięta na limicie tokenów, odpowiedź niezgodna ze schematem po ponowieniu, przekroczony kontekst), narzędzie samo zmniejsza problem i analizuje go sekwencyjnie, zamiast się poddawać.
+- **Robimy:** przy porażce kawałka - podział na dwie połowy (cięcie na granicy jednostki, gdy leży w środkowej części kawałka, jak w kroku 51), analiza obu połówek po kolei z podsumowaniem poprzednich, rekurencyjnie aż do `analysis.min_chunk_lines` (np. 60); notatki połówek składa istniejące `merge_chunk_notes`; każdy podział widoczny w linii postępu i w logu. Około 30 linii prostego kodu w `agents/chunks.py` i `agents/analyst.py`.
+- **Sprawdzamy:** test z udawanym modelem, który „ucina” odpowiedź dla kawałków dłuższych niż N linii → podziały w logu, złożona notatka kompletna; robot 03 na prawdziwym modelu, jeśli diagnoza wykazała ucięcia.
+
+**Krok 69. Nieudana jednostka nie przerywa przebiegu**
+- **Funkcja:** ostateczność - gdy nawet najmniejszy kawałek się nie uda albo bramka po ponowieniach nie odpowiada, przebieg kończy się przewodnikiem z wyraźnym ostrzeżeniem, a nie niczym.
+- **Robimy:** analityk po wyczerpaniu podziałów i ponowień zwraca notatkę zastępczą (jednostka, zakres linii, powód) zamiast wyjątku; pole stanu `warnings` (reducer listy) i `warnings.json`; autor diagramu i pisarze dostają listę nieprzeanalizowanych fragmentów; podsumowanie ostrzeżeń na końcu przebiegu i w logu. Wyświetlenie w przewodniku - krok 88. Błędy konfiguracji, braku kluczy i zapisu nadal przerywają przebieg od razu.
+- **Sprawdzamy:** test z udawanym modelem, który zawsze zawodzi dla jednej jednostki → przebieg kończy się `guide.html`, `warnings.json` zawiera jednostkę i powód, pozostałe jednostki opisane.
+
+**Krok 70. Koszty i limity: pomiar i decyzje** `[zgoda]`
+- **Funkcja:** decyzje odłożone na koniec fazy F (raport, 2026-11-26) zapadają na liczbach z dużego robota.
+- **Robimy:** z `usage.json` robotów 02 i 03: koszt i czas analityka w dwóch wywołaniach (`NoteFlow` + `NoteDetails`), rozmiar promptów pisarzy i autora diagramu; `scripts/probe_schema.py` na profilu `medium` (limit pól zmierzony dotąd tylko na `small`); w raporcie tabela z liczbami i rekomendacja (zostawić albo zmienić).
+- **Sprawdzamy:** tabela w raporcie; decyzje użytkownika zapisane jako kroki 70a… albo uwagi do faz I-K.
+
+### Faza H - Makieta v2
+
+Cel: nowy układ przewodnika (`plan.md`, sekcja 2) oceniony przez użytkownika i zespół, **zanim** powstanie kod. Plik `dev_log/guide_mockup_v2.html` (v1 zostaje jako wzorzec stylu). Styl bez zmian: biały papier, czarne linie, czerwień tylko dla decyzji, pętli i ostrzeżeń, szarości dla opisów. Dane przykładowe z robotów 02 i 03, oznaczone jako przykład.
+
+**Krok 71. Makieta v2, część 1: układ, menu, Opis biznesowy** `[zgoda]`
+- **Funkcja:** nowy szkielet przewodnika do obejrzenia: sześć zakładek, hierarchiczne menu i zakładka biznesowa.
+- **Robimy:** `guide_mockup_v2.html` z makiety v1; zakładki: Opis biznesowy, Przegląd deweloperski, Przepływ główny, Ścieżki procesu, Zmiany i rozszerzenia, Błędy i naprawa; menu po lewej z podpunktami (grupy i sekcje aktywnej zakładki, kliknięcie przewija); nazwa robota w nagłówku raz; zakładka Opis biznesowy: W skrócie, Jak czytać ten przewodnik (karty sześciu zakładek), Proces krok po kroku (etapy odpowiadające ścieżkom, każdy z odnośnikiem „szczegóły techniczne → ścieżka”, punkty z konkretnymi czynnościami bez technikaliów, np. „kliknięcie Start”, „odczyt całej tabeli i wybór numerów stacjonarnych”), Co powstaje, Sytuacje wyjątkowe, Pojęcia.
+- **Sprawdzamy:** makieta otwiera się offline; użytkownik przegląda, poprawki w tym kroku.
+
+**Krok 72. Makieta v2, część 2: Przegląd deweloperski** `[zgoda]`
+- **Funkcja:** deweloper widzi w jednej zakładce wszystko do uruchomienia robota.
+- **Robimy:** grupy: **Uruchomienie** (instalacja i uruchomienie, zależności do skopiowania, jak sprawdzić, że działa), **Struktura projektu** (drzewo, graf zależności, kolejność czytania, konwencje), **Systemy i dostępy** (tabela: System | Sposób | Do czego | Podstawa w kodzie | Wymagany dostęp - przykłady: Omni i CRM FIX (GUI), Campus (API), RTPO (baza standardowa, tryb offline SQLite), udział sieciowy, OneDrive, system spoza listy z oznaczeniem; tabela Środowisko: Python, przeglądarka i sterowniki, zmienne środowiskowe, uprawnienia, dyski; Wejście i wyjście), **Konfiguracja** (metryczka jak w v1).
+- **Sprawdzamy:** użytkownik przegląda, poprawki w tym kroku.
+
+**Krok 73. Makieta v2, część 3: Przepływ główny i Ścieżki procesu** `[zgoda]`
+- **Funkcja:** dwupoziomowy przepływ do oceny: orientacja w diagramie głównym, szczegóły w ścieżkach.
+- **Robimy:** Przepływ główny: diagram ścieżek z warunkami (klocek-ścieżka o odrębnym kształcie, kliknięcie przenosi do ścieżki), ścieżka wspólna, pod diagramem lista ścieżek z „kiedy występuje”; legenda w panelu bocznym, przyklejona przy przewijaniu i zwijana. Ścieżki procesu: dla każdej ścieżki nagłówek (nazwa, rodzaj, kiedy występuje, skąd wchodzi i dokąd wychodzi w diagramie głównym, odnośnik do etapu Opisu biznesowego), mały diagram, krok po kroku (czyta - co się dzieje - zapisuje) z przyciskami poprzedni/następny krok, poprzednia/następna ścieżka, „↑ diagram główny”; najechanie na strzałkę albo jej opis podświetla oba, najechanie na klocek - jego strzałki; wyraźne rozgałęzienia.
+- **Sprawdzamy:** użytkownik przegląda (najlepiej z zespołem), poprawki w tym kroku.
+
+**Krok 74. Makieta v2, część 4: Zmiany, Błędy i akceptacja** `[zgoda]`
+- **Funkcja:** komplet makiety i decyzja, że według niej budujemy.
+- **Robimy:** Zmiany i rozszerzenia: gdzie co zmienić, przepisy - w tym „Nowy scenariusz biznesowy” (pliki do zmiany, zależności, co przetestować); Błędy i naprawa: typowe awarie, ryzykowne miejsca, znane ograniczenia, **Uwagi do kodu** (jedyne miejsce zaleceń, wyraźnie oznaczone), **Ostrzeżenia przebiegu** (widoczne tylko, gdy są); poprawki po przeglądzie całości.
+- **Sprawdzamy:** użytkownik akceptuje makietę v2; wpis w raporcie i w `plan.md` (otwarte sprawy). ✅ **M6**
+
+### Faza I - Szablon steruje wszystkim (fundament zmian)
+
+Cel: każda zmiana sekcji (przeniesienie, tytuł, polecenie, kolejność, grupa) to edycja `guide_template.yaml`, a jej efekt widać bez pełnego przebiegu. Ta faza poprzedza przebudowę treści, żeby fazy J-L korzystały już z nowych mechanizmów.
+
+**Krok 75. Dane dla pisarza deklarowane w szablonie (`inputs`)** `[zgoda]`
+- **Funkcja:** pisarz dostaje tylko dane potrzebne jego sekcjom; przeniesienie sekcji do innej zakładki przenosi też jej dane, a prompty dużego robota maleją.
+- **Robimy:** nowy moduł `dev_agents/writer_inputs.py` - **katalog danych**: zwykły słownik nazwa → funkcja zwracająca tekst do promptu (np. `notatki.przebieg`, `notatki.ustawienia`, `notatki.wymagania`, `notatki.ryzyka`, `notatki.awarie`, `notatki.rozszerzenia`, `notatki.konwencje`, `notatki.pojecia`, `diagram`, `pliki.tekstowe`, `fakty.dlugie_jednostki`); wejście „notatki.*” wybiera wskazane pola `ModuleNote` każdej jednostki. Pole sekcji `inputs` w `guide_template.yaml` (wymagane dla sekcji pisanych przez model i `writer_adds`), sprawdzane przy wczytaniu (nieznana nazwa → błąd z listą znanych). `build_writer_variables` składa część `<dane>` promptu z sumy wejść sekcji zakładki (każde wejście we własnym znaczniku) zamiast stałych `notes`, `flow`, `text_files`, `risky_facts`. Dotychczasowe ukryte reguły („pliki robota tylko dla zakładki z sekcją config”, „fakty kodu tylko dla tabeli writer_adds”) zapisane jawnie w YAML.
+- **Sprawdzamy:** test bez modelu: dla każdej zakładki wydruk nazw wejść i rozmiarów promptu; sekcja z nieznanym wejściem → błąd przy starcie; przebieg robota 02 - treść zakładek nie gorsza niż przed zmianą (porównanie z poprzednim `guide.html`), mniejsze prompty w `usage.json`.
+
+**Krok 76. Fakty z kodu wskazywane w szablonie (`provider`)** `[zgoda]`
+- **Funkcja:** sekcja z faktami z kodu mówi wprost, skąd bierze dane - koniec reguł typu „tabela ze źródłem code to zawsze ryzykowne miejsca”.
+- **Robimy:** nowy moduł `dev_agents/guide_providers.py` - katalog nazwa → funkcja faktów (z istniejących funkcji `guide_facts.py`: `drzewo_projektu`, `pliki_zaleznosci`, `kolejnosc_czytania`, `graf_zaleznosci`, `ryzykowne_miejsca`, `karty_zakladek`) razem z typem sekcji, który obsługuje; pole `provider` wymagane dla sekcji `scanner` i `code`, sprawdzane przy wczytaniu (nazwa i zgodność typu); renderer i zaślepki biorą fakty po nazwie dostawcy zamiast po kombinacji typu i źródła.
+- **Sprawdzamy:** `--render-only` robota 02 przed i po zmianie daje ten sam HTML (porównanie plików); sekcja z nieznanym dostawcą albo złym typem → błąd przy starcie.
+
+**Krok 77. Jawny nagłówek zakładki i poprawka powtórzonego tytułu**
+- **Funkcja:** koniec ukrytej reguły „pierwsza sekcja tekstowa zakładki bez `lead` staje się nagłówkiem” i podwójnej nazwy robota w tytule (renderer skleja „nazwa: pierwszy akapit”, a polecenie każe modelowi pisać „nazwa robota: jedno zdanie”).
+- **Robimy:** pole zakładki `heading`: `title` (tytuł zakładki, domyślnie) albo `project` (nazwa robota); żadna sekcja nie zamienia się w nagłówek - opis robota to zwykła sekcja z własnym tytułem; polecenie sekcji i prompt pisarza: opis nie zaczyna się od nazwy robota; `check_tab`: akapit zaczynający się od nazwy robota → problem i ponowienie (istniejący mechanizm).
+- **Sprawdzamy:** przewodnik robota 02: nazwa w nagłówku raz, opis bez nazwy na początku; test `check_tab` z takim akapitem → problem.
+
+**Krok 78. Grupy sekcji i menu z podpunktami** `[zgoda]`
+- **Funkcja:** hierarchia zakładka → grupa → sekcja zamiast długiej płaskiej listy (uwaga 1 zespołu) i szybkie przejście do sekcji z menu.
+- **Robimy:** opcjonalne pole sekcji `group` (tytuł grupy); kolejne sekcje z tą samą grupą pod wspólnym nagłówkiem grupy, sekcje o poziom niżej; szablon sprawdza, że sekcje grupy stoją obok siebie; menu po lewej: pod aktywną zakładką jej grupy i sekcje jako odnośniki przewijające (wygląd z makiety v2); kotwice sekcji z ich `id`.
+- **Sprawdzamy:** kopia szablonu z grupą „Uruchomienie” (instalacja, zależności, jak sprawdzić) renderuje się jak w makiecie v2; grupa rozdzielona inną sekcją → błąd przy starcie.
+
+**Krok 79. `--rerender`: nowy wygląd bez wywołań modelu**
+- **Funkcja:** zmiana szablonu HTML, CSS, tytułów, kolejności czy grup widoczna w kilka sekund, bez kosztów.
+- **Robimy:** `main.py --rerender`: wczytuje `project_map.json` i `guide_content.json` z `dev_agents_doc/` bez czyszczenia katalogu (`create_run_store(clear=False)`) i renderuje `guide.html` z bieżącym szablonem; sekcja bez treści (np. dodana po przebiegu) pokazuje zaślepkę „[brak treści - przepisz zakładkę: --reuse-notes --tabs …]”; brak plików z poprzedniego przebiegu → czytelny błąd.
+- **Sprawdzamy:** po pełnym przebiegu robota 02 zmiana tytułu i kolejności sekcji w YAML + `--rerender` → zmiana widoczna, reszta treści bez zmian, zero wywołań modelu w logu.
+
+**Krok 80. `--reuse-notes` i `--tabs`: przepisanie wybranych zakładek** `[zgoda]`
+- **Funkcja:** po zmianie sekcji (nowe polecenie, przeniesienie) przepisujemy tylko dotknięte zakładki, bez ponownej analizy kodu - najdroższej części przebiegu.
+- **Robimy:** `--reuse-notes`: wczytuje `project_map.json`, `plan.json` i `notes/*.json`, pomija skan i analityków, uruchamia resztę przebiegu (diagramy, pisarze, recenzja, finalize); `--tabs a,b` (tylko z `--reuse-notes`): wczytuje też diagramy i pozostałe zakładki (`tabs/*.json`), przepisuje tylko wskazane zakładki, składa treść i renderuje, bez recenzji; w obu trybach katalog wyników nie jest czyszczony. `--tabs` to proste wywołania czystych funkcji agentów (reguła 2 `AGENTS.md`), bez osobnego grafu.
+- **Sprawdzamy:** robot 02: `--reuse-notes` - w logu brak wywołań analityka; zmiana polecenia jednej sekcji + `--reuse-notes --tabs bledy` → zmieniona tylko ta zakładka (porównanie `tabs/*.json`); brak notatek → czytelny błąd.
+
+**Krok 81. Instrukcja „Jak zmieniać przewodnik” i próba na żywo**
+- **Funkcja:** zmiana sekcji po konsultacji z zespołem to rutyna - dla użytkownika, inżyniera i każdego asystenta AI, który dostanie repo.
+- **Robimy:** `dev_log/jak_zmieniac_przewodnik.md` - przepisy krok po kroku, każdy z listą plików i poleceniem testu: (1) tytuł, kolejność, grupa, przeniesienie sekcji - YAML + `--rerender` albo `--reuse-notes --tabs`; (2) nowe polecenie dla sekcji; (3) nowa sekcja istniejącego typu z istniejącymi danymi; (4) nowa sekcja z nowymi faktami z kodu - funkcja w `guide_providers.py`; (5) nowa informacja od analityka - pole w notatce, wejście w `writer_inputs.py`, pełny przebieg (uwaga na limit pól bramki); (6) nowy typ wyświetlania - typ w `guide_template.py`, makro w `guide.html.j2`, widok w `render.py`, pola w `guide_content.py`, zaślepka w `guide_placeholders.py`; (7) zmiana zakładek (nowa, usunięta, kolejność). Próba: użytkownik wymyśla zmianę, inżynier wykonuje ją według instrukcji.
+- **Sprawdzamy:** próba kończy się edycją tylko YAML i jednym przebiegiem `--reuse-notes --tabs`; luki w instrukcji poprawione.
+
+**Krok 82. Pełny przebieg robota 03**
+- **Funkcja:** potwierdzenie, że duży robot przechodzi cały przebieg po zmianach fazy G i zawężeniu danych pisarzy.
+- **Robimy:** `main.py --project <robot 03>`; w raporcie czas, koszt, największe prompty, ostrzeżenia; ewentualne poprawki jako kroki 82a….
+- **Sprawdzamy:** `guide.html` robota 03 powstaje bez przerwania; ostrzeżenia (jeśli są) uzasadnione w logu. ✅ **M7**
+
+### Faza J - Treść deweloperska i wiarygodność
+
+Cel: zakładka Przegląd deweloperski z tabelą systemów (makieta v2), zasady wiarygodności z uwag zespołu, przepis na nowy scenariusz i ostrzeżenia przebiegu w przewodniku.
+
+**Krok 83. Lista systemów firmy w bazie wiedzy (`systems.md`)**
+- **Funkcja:** agenci nazywają systemy tak, jak zna je zespół, a RTPO rozpoznają jako standard.
+- **Robimy:** `knowledge_base/knowledge/systems.md` - sekcja na system: Omni, CRM FIX, CRM Mobile, Campus (nazwa, rodzaj, „po czym poznać” - na start nazwy w kodzie, np. klasa `OmniPage`; do uzupełnienia na mieście), RTPO jako standardowa baza raportowa z trybem offline do lokalnego SQLite o tej samej strukturze (ten sam system, nie osobna baza); nowa opcja configu `knowledge.always: [systems.md]` - pliki dołączane zawsze, jak pliki technologii i frameworków (`collect_knowledge_files`); w `frameworks/roboforge.md` akapit o raportowaniu do RTPO i trybie offline, jeśli framework go ma.
+- **Sprawdzamy:** wiedza analityka i pisarza zawiera `systems.md`; nieistniejący plik w `knowledge.always` → błąd przy starcie.
+
+**Krok 84. Analityk rozpoznaje systemy** `[zgoda]`
+- **Funkcja:** każdy kontakt robota z systemem zewnętrznym jest zanotowany: jaki system, jak, do czego i na jakiej podstawie.
+- **Robimy:** `NoteSystem` w notatce analityka: `name` (z `systems.md` albo wywnioskowana), `on_list`, `channel` (gui | api | database | file_share | onedrive | internet | other), `purpose`, `evidence` (klasa, moduł, adres albo import - z plikiem i linią), `access` (wymagany dostęp), `certain`; zasada w prompcie: zgadywanie nazwy dozwolone tylko z podstawą w kodzie, **nie ma systemu bez śladu w kodzie**; pomiar schematu (`probe_schema`) - przy przekroczeniu limitu pól `NoteDetails` dzielone na dwie odpowiedzi (wzorzec kroku 50).
+- **Sprawdzamy:** notatki robota 03: Omni, CRM FIX, CRM Mobile (z listy, GUI), Campus (API), RTPO (baza, tryb offline), udział sieciowy, OneDrive - każdy z podstawą; robot 02: tylko pliki lokalne, bez wymyślonych systemów.
+
+**Krok 85. Szablon v2, część 1: Przegląd deweloperski (W2, W8, W10, W11)**
+- **Funkcja:** deweloper ma w jednej zakładce uruchomienie, strukturę, systemy i dostępy oraz konfigurację, jak w makiecie v2.
+- **Robimy:** w `guide_template.yaml` (kod tylko dla nowego wejścia `notatki.systemy` w katalogu): zakładka „Przegląd deweloperski” z grupami Uruchomienie, Struktura projektu, Systemy i dostępy, Konfiguracja; sekcje `systemy` (tabela pięciu kolumn), `srodowisko` (tabela), `wejscie_wyjscie`, metryczka jako „Konfiguracja”; zakładka „Dla dewelopera” znika (kolejność czytania, konwencje, zależności zewnętrzne → grupa Struktura; „Całość w pięciu zdaniach” i „Warstwy” usunięte - dublują opis biznesowy i graf zależności); w zakładce Błędy nowa sekcja `uwagi_do_kodu`; opis robota, jak czytać i pojęcia zostają tymczasowo w zakładce „Opis” do kroku 101.
+- **Sprawdzamy:** robot 03 (`--reuse-notes`, notatki z kroku 84): tabela systemów kompletna i zgodna z notatkami, systemy spoza listy oznaczone; robot 02 bez wymyślonych systemów; wygląd zgodny z makietą v2.
+
+**Krok 86. Wiarygodność: stan faktyczny, zalecenia osobno (W12)**
+- **Funkcja:** przewodnik opisuje, jak jest, a nie jak powinno być (uwagi 2 i 10 zespołu).
+- **Robimy:** `guide_goals.md`: tylko fakty z notatek; brak danych → „nie wynika z kodu”; zalecenia wyłącznie w „Uwagach do kodu”; instalacja i uruchomienie tylko z plików robota (README, pliki zależności, uruchamiające, konfiguracja) - bez kroków „jak powinno być”; lista słów-zaleceń (np. „warto”, „należy”, „zaleca się”, „powinien”) w configu `quality.advice_words` i w promptach jako zmienna; prompt analityka: wskazówki opiekuna rozdzielone na fakty („żeby zmienić X, zmień Y”) i zalecenia (oznaczone, trafiają tylko do `uwagi_do_kodu` przez wejście `notatki.zalecenia`); te same zasady w promptach pisarza i recenzenta.
+- **Sprawdzamy:** przewodniki robotów 02 i 03: wyszukanie słów-zaleceń poza „Uwagami do kodu” - zero trafień; wyrywkowa weryfikacja 5 stwierdzeń z kodem.
+
+**Krok 87. Przepis „Nowy scenariusz biznesowy” (W4)**
+- **Funkcja:** gotowa instrukcja dodania nowego scenariusza (uwaga 9 zespołu): które pliki zmienić, co od zmiany zależy, co przetestować.
+- **Robimy:** `Recipe` z polami `dependencies` i `checks` (schemat, makro, zaślepka); polecenie sekcji `przepisy`: przepis „Nowy scenariusz biznesowy” obowiązkowy, gdy robot rozgałęzia się po rodzaju sprawy albo rekordu (inaczej krótki opis, czego by wymagał); wejścia `notatki.rozszerzenia`, `notatki.przebieg`, `diagram`; `check_tab`: brak tego przepisu przy niepustych punktach rozszerzeń → problem.
+- **Sprawdzamy:** robot 03: przepis wskazuje konkretne funkcje i gałęzie, zależności (np. raport RTPO, wpisy konfiguracji) i testy; robot 02: przepis nowego formatu pliku.
+
+**Krok 88. Ostrzeżenia przebiegu w przewodniku (W6, W13)**
+- **Funkcja:** czytelnik widzi, które fragmenty kodu nie zostały przeanalizowane i dlaczego - przewodnik nie udaje kompletności.
+- **Robimy:** dostawca `ostrzezenia_przebiegu` w `guide_providers.py` (ostrzeżenia z kroku 69, zapisane w `GuideContent`); sekcja w zakładce Błędy, widoczna tylko przy ostrzeżeniach, i czerwony znacznik w nagłówku przewodnika z odnośnikiem.
+- **Sprawdzamy:** przebieg z wymuszoną porażką jednostki (test z kroku 69) → sekcja i znacznik widoczne; przebieg bez ostrzeżeń → brak sekcji i znacznika.
+
+**Krok 89. Przebieg kontrolny fazy J**
+- **Funkcja:** ocena treści deweloperskiej przed przebudową przepływu.
+- **Robimy:** pełne przebiegi robotów 02 i 03; obserwacje w raporcie; uwagi użytkownika jako kroki 89a….
+- **Sprawdzamy:** użytkownik ocenia zakładki Przegląd deweloperski, Zmiany i Błędy.
+
+### Faza K - Przepływ dwupoziomowy
+
+Cel: diagram główny pokazuje ścieżki i warunki ich uruchomienia, a każda ścieżka ma własny mały diagram i krok po kroku (uwagi 3-6 i 8 zespołu). Ścieżka = spójny fragment procesu; część wspólna kilku ścieżek to osobna ścieżka „wspólna”. Model danych jest rekurencyjny (ścieżka może wołać ścieżkę wspólną), generujemy dwa poziomy.
+
+**Krok 90. Schemat dwóch poziomów i jego sprawdzanie** `[zgoda]`
+- **Funkcja:** dane diagramu głównego i diagramów ścieżek z odwołaniami między nimi, sprawdzane kodem.
+- **Robimy:** w `guide_content.py`: rodzaj klocka `path` i pole `path_id`; `PathFlow` (`id`, `name`, `kind`: main | alternative | error | shared, `when` - kiedy występuje, `summary`, `graph: FlowGraph`); `ProcessFlows` (`main: FlowGraph`, `paths: list[PathFlow]`). W `flow.py`: sprawdzenie diagramu głównego (klocki-ścieżki wskazują istniejące ścieżki, każda ścieżka osiągalna z głównego albo wołana z innej), brak cyklu odwołań, każdy diagram ścieżki przez istniejące `validate_flow`; układ liczony osobno dla każdego diagramu. Stare pole `GuideContent.flow` zostaje do kroku 97 (przejście w jednym miejscu).
+- **Sprawdzamy:** dane przykładowe robota 02 (ścieżki: Inicjalizacja - wspólna, Obsługa pliku, Odrzucenie pliku, Raport) - zero problemów; zepsute przypadki (odwołanie do nieistniejącej ścieżki, cykl, ścieżka nieosiągalna) → czytelne problemy.
+
+**Krok 91. Wiele diagramów na stronie (`guide.js`)**
+- **Funkcja:** skrypt rysuje dowolną liczbę diagramów, każdy z własnymi danymi i wierszami „krok po kroku” - warunek zakładki Ścieżki.
+- **Robimy:** przebudowa rysowania i wierszy z jednego diagramu (`#flow`, `#flow-data`, `#flowrows`) na kontenery z własnymi danymi; klocek-ścieżka (kształt, kliknięcie → kotwica ścieżki); bez zmian wyglądu pojedynczego diagramu.
+- **Sprawdzamy:** obecny przewodnik robota 02 (`--rerender`) wygląda identycznie; strona testowa z trzema diagramami - każdy rysuje się i podświetla niezależnie; konsola przeglądarki bez błędów.
+
+**Krok 92. Zakładki Przepływ główny i Ścieżki procesu w rendererze (W1, W3, W7)** `[zgoda]`
+- **Funkcja:** wygląd z makiety v2 na danych przykładowych, zanim powstaną nowi agenci.
+- **Robimy:** typ `flow` rysuje diagram główny (klocki-ścieżki z odnośnikami, lista ścieżek z „kiedy”); typ `paths` w nowej postaci: dla każdej ścieżki nagłówek (nazwa, rodzaj, kiedy, wejście i wyjście wyliczone z diagramu głównego, odnośnik do etapu Opisu biznesowego), diagram, krok po kroku z poprzedni/następny, poprzednia/następna ścieżka, „↑ diagram główny”; legenda w panelu bocznym, przyklejona i zwijana; nowe źródło sekcji `flow` (treść od autorów diagramów) w `guide_template.py`; zaślepki dwupoziomowe w `guide_placeholders.py`.
+- **Sprawdzamy:** `--render-only` robotów 02 i 03 - zgodność z makietą v2, odnośniki i nawigacja działają, także w wąskim oknie.
+
+**Krok 93. Czytelność diagramów: podświetlanie i rozgałęzienia (uwaga 4 zespołu)**
+- **Funkcja:** po najechaniu na strzałkę albo jej opis podświetlają się oba, po najechaniu na klocek - jego strzałki; rozgałęzienia i nakładające się połączenia łatwo odróżnić.
+- **Robimy:** w `guide.js`: strzałka i etykieta w jednej grupie SVG ze wspólnym podświetleniem; klocek podświetla strzałki wchodzące i wychodzące; etykieta gałęzi przy wyjściu z decyzji; równoległe strzałki między tymi samymi wierszami rozsunięte.
+- **Sprawdzamy:** diagram testowy z trzema gałęziami i pętlą - podświetlenia działają, etykiety nie nachodzą na siebie; zrzut w raporcie.
+
+**Krok 94. Autor diagramu głównego (bez grafu)** `[zgoda]`
+- **Funkcja:** diagram wysokopoziomowy: jakie ścieżki ma proces i kiedy która się uruchamia, oraz specyfikacja każdej ścieżki dla jej autora.
+- **Robimy:** w `agents/flow_writer.py` funkcja `write_main_flow()`: wejście - zwarte notatki (cel, rola w przepływie, kroki procesu, obsługa błędów, tytuły czynności z funkcją i linią, bez pełnych `reads`/`writes`) i `diagram_rules.md`; odpowiedź: diagram główny (start, koniec, decyzje, klocki-ścieżki) i lista `PathSpec` (id, nazwa, rodzaj, kiedy, opis, **zakres**: jednostki i funkcje ścieżki); sprawdzenie kodem (krok 90), jedno ponowienie z problemami; zasady w `diagram_rules.md`: ścieżka = spójny fragment, część wspólna = ścieżka `shared`, każda jednostka w zakresie jakiejś ścieżki; prompty `flow_main/*` (model z profilu `flow_writer`).
+- **Sprawdzamy:** roboty 02 i 03 z zapisanych notatek: diagram główny spójny, ścieżki pokrywają wszystkie jednostki (lista niepokrytych pusta albo uzasadniona), nazwy ścieżek zrozumiałe biznesowo (ocena użytkownika).
+
+**Krok 95. Autor ścieżki (bez grafu)** `[zgoda]`
+- **Funkcja:** szczegółowy diagram jednej ścieżki z krokami „czyta - co się dzieje - zapisuje”, z małego, skupionego promptu.
+- **Robimy:** nowy moduł `agents/path_writer.py`, funkcja `write_path_flow()`: wejście - specyfikacja ścieżki, czynności z notatek ograniczone do jej zakresu (filtr po jednostce i funkcji - zwykły kod), lista innych ścieżek do odwołań; odpowiedź: `FlowGraph` ścieżki (klocek `path` dla wywołania ścieżki wspólnej); `validate_flow` i jedno ponowienie; prompty `flow_path/*` (model z profilu `flow_writer`).
+- **Sprawdzamy:** robot 03, ścieżka z długiego skryptu: diagram mieści się w `flow.max_nodes`, 5 losowych klocków zgodnych z kodem (linie), prompt kilkukrotnie mniejszy niż prompt autora całego diagramu (log).
+
+**Krok 96. Graf: diagram główny, ścieżki równolegle, sprawdzenie całości**
+- **Funkcja:** dwupoziomowy przepływ jako etap przebiegu.
+- **Robimy:** węzły `flow_main` → `Send` na każdą ścieżkę → `flow_path` → `flow_check` (kod: sprawdzenie całości z kroku 90, problemy do logu i ostrzeżeń) → `plan_tabs`; pole stanu `flows` (diagramy ścieżek przez reducer listy); zapis `flows/main.json` i `flows/<id>.json`; podgląd postępu „ścieżka n/N”.
+- **Sprawdzamy:** test grafu z udawanymi modelami, bez sieci; przebieg robota 02 - pliki w `flows/` i linie postępu.
+
+**Krok 97. Pisarze, składanie i zaślepki na nowych danych**
+- **Funkcja:** wszystkie zakładki korzystają z przepływu dwupoziomowego; stary pojedynczy diagram znika.
+- **Robimy:** wejścia katalogu `diagram.glowny` i `diagram.sciezki` zamiast `diagram`; odwołania pisarzy do klocków w postaci `ścieżka/klocek` i czyszczenie błędnych odwołań dla tej postaci; `assemble` składa `GuideContent.flows`; usunięcie starego pola `flow`, pliku `flow.json` i dawnego typu `paths` (zakładka Ścieżki powstaje z diagramów); `guide_template.yaml`: zakładki Przepływ główny i Ścieżki procesu według makiety v2.
+- **Sprawdzamy:** pełny przebieg robota 02 - przewodnik z obiema zakładkami; odnośniki z Błędów i Zmian prowadzą do właściwych klocków; wyszukanie w kodzie: brak użyć starego pola `flow`.
+
+**Krok 98. Pętla recenzji na wielu diagramach**
+- **Funkcja:** recenzent wskazuje problem w diagramie głównym albo w konkretnej ścieżce i poprawiany jest tylko wskazany diagram.
+- **Robimy:** adresaci uwag: `flow:main`, `flow:<id ścieżki>`, id zakładki; `review_loop.py`: uwaga do diagramu głównego → nowy diagram główny i wszystkie ścieżki od nowa (zmieniają się specyfikacje), uwaga do ścieżki → tylko ta ścieżka, potem zakładki odwołujące się do zmienionych diagramów; recenzent dostaje diagramy w zwartej postaci.
+- **Sprawdzamy:** test z udawanym recenzentem: uwaga do jednej ścieżki → przepisana tylko ona i zakładki z odwołaniami (log); uwaga do diagramu głównego → wszystkie ścieżki.
+
+**Krok 99. Przebieg kontrolny fazy K**
+- **Funkcja:** ocena nowego przepływu i porównanie ze wzorcem czynności robota 03.
+- **Robimy:** pełne przebiegi robotów 02 i 03; porównanie ścieżek robota 03 z `symulacja_wzorzec.log` (czy każda czynność z wzorca ma klocek w jakiejś ścieżce - lista w raporcie); uwagi użytkownika jako kroki 99a….
+- **Sprawdzamy:** użytkownik (najlepiej z zespołem) ocenia czytelność; brakujące czynności zapisane. ✅ **M8**
+
+### Faza L - Opis biznesowy i jakość
+
+Cel: zakładka Opis biznesowy zbudowana na ścieżkach i zasady z uwag zespołu pilnowane kodem i recenzentem.
+
+**Krok 100. Typ sekcji `stages` (etapy procesu)** `[zgoda]`
+- **Funkcja:** opis procesu etapami powiązanymi ze ścieżkami: każdy etap ma czynności językiem biznesu i odnośnik do szczegółów technicznych.
+- **Robimy:** `Stage` (`title`, `path_id`, `points`) w `guide_content.py`; typ `stages` w `guide_template.py`, makro w `guide.html.j2` (wygląd z makiety v2), widok w `render.py`, pola pisarza, zaślepka; `check_tab`: `path_id` wskazuje istniejącą ścieżkę (błędne czyszczone po ponowieniu, jak odwołania do klocków). Przy okazji sprawdzenie w praktyce przepisu „nowy typ wyświetlania” z `jak_zmieniac_przewodnik.md` (luki poprawione).
+- **Sprawdzamy:** przykładowa treść - etapy z odnośnikami, kliknięcie przewija do ścieżki; błędny `path_id` → problem.
+
+**Krok 101. Zakładka Opis biznesowy (W5, W9)**
+- **Funkcja:** biznesowy opis robota: krótko na początku, potem szczegółowo i krok po kroku - tylko fakty, bez szczegółów technicznych.
+- **Robimy:** w `guide_template.yaml` zakładka „Opis biznesowy” (`heading: project`): W skrócie, Jak czytać ten przewodnik, Proces krok po kroku (`stages`), Co powstaje, Sytuacje wyjątkowe, Pojęcia; usunięcie tymczasowej zakładki „Opis”; nowe wejście `notatki.biznes` (cel, czynności z tytułami i opisami, kroki procesu, obsługa błędów, wejścia, wyjścia) oraz `diagram.sciezki` i wiedza `systems.md`; polecenia: poziom szczegółów - konkretne czynności, **bez** ścieżek plików, selektorów, adresów, protokołów, nazw funkcji i modułów (lista zakazów w `guide_goals.md`); etapy w kolejności ścieżek z diagramu głównego, każda ścieżka ma etap; wnioski oznaczone „wywnioskowane”.
+- **Sprawdzamy:** robot 03: każdy etap ma odpowiednik w `symulacja_wzorzec.log` i odwrotnie (lista w raporcie); wyszukanie zakazanych elementów (`\`, `.py`, `http`, `xpath`, nazwy funkcji z notatek) w zakładce - zero trafień; robot 02: opis zrozumiały dla osoby bez wiedzy technicznej (ocena użytkownika).
+
+**Krok 102. Sprawdzenia kodem i recenzent: zasady z uwag zespołu (W12)**
+- **Funkcja:** zasady z uwag zespołu pilnowane automatycznie, nie tylko proszone w promptach.
+- **Robimy:** `check_tab` (zwykły kod): każda ścieżka ma etap w zakładce z sekcją `stages`; słowa z `quality.advice_words` poza „Uwagami do kodu” → problem; recenzent: treść spoza notatek, zalecenie poza „Uwagami do kodu”, szczegół techniczny w opisie biznesowym, ścieżka bez „kiedy”, krok bez pokrycia w notatkach; puste pole i „nie wynika z kodu” nadal nie są uwagą.
+- **Sprawdzamy:** celowo zepsuta treść (zalecenie w instalacji, ścieżka pliku w opisie biznesowym, etap bez ścieżki) → problemy od kodu i uwagi recenzenta; poprawna treść → brak uwag.
+
+**Krok 103. Pełny przebieg kontrolny na robotach 02 i 03**
+- **Funkcja:** cały nowy przewodnik oceniony na dwóch skrajnie różnych robotach.
+- **Robimy:** pełne przebiegi; czas, koszt, ostrzeżenia i liczba rund recenzji w raporcie; porównanie z wzorcem czynności robota 03.
+- **Sprawdzamy:** oba przewodniki kompletne; lista uwag użytkownika.
+
+**Krok 104. Ocena zespołu**
+- **Funkcja:** zespół, który zgłosił uwagi, sprawdza, czy zostały rozwiązane.
+- **Robimy:** przewodniki robotów 02 i 03 pokazane zespołowi; uwagi zapisane w `dev_log/uwagi_zespolu_02.md` (podsumowanie od użytkownika); każda uwaga przyjęta jako krok 104a… albo odrzucona z powodem.
+- **Sprawdzamy:** użytkownik zamyka listę uwag. ✅ **M9**
+
+### Faza N - Ergonomia
+
+**Krok 105. README (dawny krok 63)**
+- **Funkcja:** instrukcja dla kolejnego dewelopera.
+- **Robimy:** `README.md`: instalacja, uruchomienie i tryby przebiegu (`--render-only`, `--rerender`, `--reuse-notes`, `--tabs`), przełączenie na miasto, pliki w `dev_agents_doc/` (w tym `run_log.txt`, `usage.json`, `warnings.json`, `flows/`), dodanie frameworku Pythona, dodanie technologii, dodanie systemu do `systems.md`, odnośnik do `dev_log/jak_zmieniac_przewodnik.md`.
 - **Sprawdzamy:** wykonanie instrukcji od zera na świeżym klonie (na Kwadracie) kończy się działającym przebiegiem.
 
-### Faza H - Miasto
+**Krok 106. Przebieg kontrolny na prawdziwym projekcie (dawny krok 62)**
+- **Funkcja:** sprawdzenie na prawdziwym projekcie, najlepiej takim, który zespół uważa za trudny w utrzymaniu.
+- **Robimy:** pełny przebieg; obserwacje (jakość diagramów, opis biznesowy, czas, koszt, ostrzeżenia) w raporcie; poprawki jako nowe kroki.
+- **Sprawdzamy:** przewodnik powstaje; lista obserwacji i proponowanych kroków w raporcie.
 
-**Krok 64. Klon i środowisko na mieście**
+### Faza O - Miasto
+
+**Krok 107. Klon i środowisko na mieście (dawny krok 64)**
 - **Funkcja:** narzędzie zainstalowane w środowisku firmowym.
 - **Robimy:** `git clone`, `py -V:3.14 -m venv venv`, `pip install -r requirements.txt`.
 - **Sprawdzamy:** `python main.py --help`.
 
-**Krok 65. Konfiguracja miejska**
+**Krok 108. Konfiguracja miejska (dawny krok 65)**
 - **Funkcja:** przełączenie na firmową bramkę bez zmian w kodzie.
 - **Robimy:** zmienne użytkownika `BAZOOKA_KEY`, `BAZOOKA_URL`; w `config.yaml` zakomentowanie linii z Kwadratu i odkomentowanie miejskich.
 - **Sprawdzamy:** `python -m dev_agents.config` pokazuje miejskie nazwy zmiennych i modeli; `python -m dev_agents.llm` zwraca odpowiedź firmowego modelu.
 
-**Krok 66. `probe_llm` na mieście**
-- **Funkcja:** sprawdzenie, czy firmowa bramka obsługuje `json_schema`.
-- **Robimy:** `python -m scripts.probe_llm --profile small` i `--profile medium`; jeśli `json_schema` nie działa - metoda z rekomendacji w profilu.
-- **Sprawdzamy:** diagnoza zapisana w raporcie, config zgodny z rekomendacją.
+**Krok 109. `probe_llm` i `probe_schema` na mieście (dawny krok 66)**
+- **Funkcja:** sprawdzenie, czy firmowa bramka obsługuje `json_schema` i ile pól schematu przyjmuje.
+- **Robimy:** `python -m scripts.probe_llm --profile small` i `--profile medium`; `scripts/probe_schema.py` na obu profilach (notatka analityka, schematy zakładek, specyfikacje ścieżek); jeśli `json_schema` nie działa albo limit jest niższy - metoda z rekomendacji i ewentualny podział schematów (wzorzec kroku 50).
+- **Sprawdzamy:** diagnoza w raporcie, config zgodny z rekomendacją.
 
-**Krok 67. Przebieg `--render-only` na mieście**
-- **Funkcja:** sprawdzenie skanu, zapisu w `dev_agents_doc/` i otwierania HTML w firmowym środowisku, zanim pójdą wywołania modelu.
+**Krok 110. Przebieg `--render-only` na mieście (dawny krok 67)**
+- **Funkcja:** skan, zapis w `dev_agents_doc/` i otwieranie HTML w firmowym środowisku, zanim pójdą wywołania modelu.
 - **Robimy:** `python main.py --project <robot> --render-only`.
 - **Sprawdzamy:** `guide.html` otwiera się w firmowej przeglądarce bez internetu; drzewo i zależności poprawne.
 
-**Krok 68. Pełny przebieg na mieście**
-- **Funkcja:** przewodnik dla prawdziwego robota z pracy.
-- **Robimy:** `python main.py --project <robot>`.
-- **Sprawdzamy:** `guide.html` w `<robot>\dev_agents_doc\`, diagram pozwala opowiedzieć proces, treść zweryfikowana wyrywkowo. ✅ **M6**
+**Krok 111. Pełny przebieg na mieście (dawny krok 68)**
+- **Funkcja:** przewodnik dla prawdziwych robotów z pracy, w tym tego, na którym narzędzie padło (skrypty po ok. 2000 linii).
+- **Robimy:** `python main.py --project <robot>` na robocie, który się wywalił, i na jednym typowym; uzupełnienie „po czym poznać” w `systems.md` na podstawie prawdziwych nazw klas, okien i adresów.
+- **Sprawdzamy:** `guide.html` w `<robot>\dev_agents_doc\`, przebieg bez przerwania, tabela systemów zgodna z wiedzą zespołu, diagramy pozwalają opowiedzieć proces, treść zweryfikowana wyrywkowo. ✅ **M10**
 
-### Faza I - Później (poza MVP)
+### Później (poza MVP)
 
 - Implementacje technologii na podstawie kontraktu z `technologies/base.py`: UiPath (kolega), Robot Framework, NICE APA - każda jako osobna seria kroków według rozdziału „Dodanie technologii” z README.
 - Kolejne frameworki Pythona: wpisy w `scan.frameworks` i pliki wiedzy.
-- Opcjonalnie: odczyt kodu frameworku z venv (`site-packages` albo ścieżka instalacji edytowalnej) dla funkcji wołanych przez robota, gdy plik wiedzy nie wystarcza.
-- Wznawianie przerwanego przebiegu (checkpointer) i log do pliku.
-- Testy automatyczne (pytest) dla skanera, `flow.py` i renderera; `ruff` z `target-version = "py314"`.
+- Wyniki poza katalogiem analizowanego projektu (`--output-dir`) - pozwoliłoby uruchamiać pełne przebiegi na robocie 01 bez zapisu w jego katalogu.
+- Trzeci poziom diagramów (ścieżki w ścieżkach), jeśli bardzo duże roboty będą go potrzebować - model danych już na to pozwala.
+- Opcjonalnie: odczyt kodu frameworku z venv (`site-packages` albo instalacja edytowalna) dla funkcji wołanych przez robota, gdy plik wiedzy nie wystarcza.
+- Wznawianie przerwanego przebiegu (checkpointer).
+- Testy automatyczne (pytest) dla skanera, `flow.py`, katalogów `writer_inputs` i `guide_providers` oraz renderera; `ruff` z `target-version = "py314"`.
 - Eksport przewodnika do Markdown (ten sam `GuideContent`, drugi szablon).
 - Batch API przy dokumentowaniu wielu projektów naraz.
